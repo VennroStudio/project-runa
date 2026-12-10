@@ -70,6 +70,14 @@ class ReplyGestureTests(unittest.TestCase):
         self.assertEqual(self.shown(),[])
         self.heard(101.3); self.assertEqual(self.shown(),['amused'])
 
+    def test_pursed_vowel_then_admission(self):
+        self.cues=[dict(emotion='ou',at_seconds=0),dict(emotion='oops',at_seconds=1.05)]
+        self.assertTrue(self.arm()['ok'])
+        self.heard(101); self.heard(101.9)
+        self.assertEqual(self.shown(),['ou'])
+        self.heard(102.06)
+        self.assertEqual(self.shown(),['ou','oops'])
+
     def test_invalid_reply_preserves_previous(self):
         self.arm()
         for bad in ([], self.cues[::-1], [{'emotion':'unknown_emotion','at_seconds':0}], [{'emotion':'sad','at_seconds':float('nan')}], [{'emotion':'sad','at_seconds':True}]):

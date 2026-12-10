@@ -103,10 +103,11 @@ async function init() {
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);
     // Explicit voice cues drive standard VRM controls directly.
     const age=(now-cueStart)/1000;
-    const duration=cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
+    const duration=cue==='ou'?1.05:cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
     const phase=Math.min(1,age/duration);
     const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-    const strength=cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
+    const strength=cue==='ou'?smooth(age/.065)*(1-smooth((age-.79)/.26))
+      :cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
       :cue?smooth(age/(cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
@@ -299,7 +300,7 @@ async function init() {
     gain(value){gain=value;},
     chatGestures(enabled){chatGestures=enabled;if(!enabled)cue=null;},
     expression(value){
-      if(['agree','pleased','amused','annoyed','sad','surprised','oh','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
+      if(['agree','pleased','amused','annoyed','sad','surprised','oh','ou','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
         cue=value;cueStart=performance.now();
       }
     },

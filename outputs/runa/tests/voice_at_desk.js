@@ -60,6 +60,12 @@ async function checkDesk(seated,side){
     check(state.taskMotion.kind===kind && taps()<.02 && frame.typingGlance>.8,'observing '+kind);
     if(kind==='scan')check(Math.abs(frame.scanX)>.005,'scan across results');
   }
+  api.expression('ou');
+  for(let i=0;i<27;i++){
+    step(.45);
+    if(i>=1 && i<19)check(state.expressionWeight===1 && state.gesture==='ou','sustained U');
+  }
+  check(!state.expressionWeight && state.mouth>0,'U returns to normal speech');
   api.chatGestures(false);
   for(let i=0;i<5;i++)step(.055/1.55);
   check(state.mouth>.32 && state.mouth<.5,'quiet speech visibly opens lips');

@@ -51,9 +51,10 @@ const modelFaces = ['neutral','relaxed','happy','angry','sad','surprised'];
 function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   const cue=state.gesture;
   let name=cueFaces[cue], strength=state.expressionWeight||0;
-  // VRoid's O is a standalone vowel with the resting eyes and brows.
-  const vowel=cue==='oh' && face.getExpression('oh')?strength:0;
-  if(vowel)name='oh';
+  // O and U are standalone VRoid vowels. Keep the resting eyes and
+  // brows, including when a result smile is active behind the voice cue.
+  const vowel=(cue==='oh'||cue==='ou') && face.getExpression(cue)?strength:0;
+  if(vowel)name=cue;
   if(cue==='amused')strength=Math.max(state.laugh||0,state.smile||0);
   if(!name || !strength){
     strength=Math.max(anger,idea,joy);
@@ -69,14 +70,16 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   const blink=Math.max(state.blink||0,.91*doze,.74*yawn)*(1-wink);
   const paired=face.getExpression('blink')?0:blink;
   const separate=face.getExpression('blinkLeft') && face.getExpression('blinkRight');
-  const freeEyes=name==='happy'||name==='surprised'||name==='oh'?1-strength:1;
+  const freeEyes=name==='happy'||name==='surprised'||vowel?1-strength:1;
   set('blink',freeEyes*Math.max(blink,separate?0:wink));
   set('blinkLeft',freeEyes*(paired+(cue==='wink_left'?wink:0)));
   set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
-  // Release O back to the live voice level without doubling the mouth.
-  set('oh',vowel);
+  set('oh',cue==='oh'?vowel:0);
+  set('ou',cue==='ou'?vowel:0);
+  // A loud onset must not flash an open A before the U has rounded.
+  const rounding=cue==='ou' && state.gestureAge<.79 && face.getExpression('ou')?1:vowel;
   const openFace=name==='surprised'||name==='happy';
-  const freeMouth=openFace?1-.50*strength:1-vowel;
+  const freeMouth=openFace?1-.50*strength:1-rounding;
   set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
 }
 
@@ -300,7 +303,8 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     // Sheepish recognition: shoulders draw in, the eyes dart aside and
     // the head follows before she looks back at the person speaking.
     const slip=state.gesture==='oops'?expressionWeight:0;
-    const aside=slip*(1-ramp(state.gestureAge||0,1.10,1.78));
+    const aside=state.gesture==='ou'?.65*expressionWeight*ramp(state.gestureAge||0,.04,.35)
+      :slip*(1-ramp(state.gestureAge||0,1.10,1.78));
     const tuck=slip*ramp(state.gestureAge||0,.06,.37)*(1-ramp(state.gestureAge||0,.61,1.32));
     const contactAge=elapsed-highFiveAt;
     const recoil=atRest?ramp(contactAge,0,.085)*(1-ramp(contactAge,.085,.38)):0;
@@ -690,7 +694,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       // Report only after a frame with the selected expression has been drawn.
       const face=vrm.expressionManager;
       const current=face && state.expressionWeight>.01
-        ? ['oh','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
+        ? ['oh','ou','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
         : null;
       if(current!==renderedFace){
         renderedFace=current;

@@ -13,7 +13,7 @@ from work_scenes import KINDS, OUTCOMES, SEARCH_OUTCOMES
 BUS = "local.vennro.RunaCodex"
 INTERFACE = "local.vennro.Runa.Control"
 PATH = "/local/vennro/Runa"
-EMOTIONS = ("agree","pleased","amused","annoyed","sad","surprised","oh","oops","startled","relaxed","wink_left","wink_right","smile","neutral")
+EMOTIONS = ("agree","pleased","amused","annoyed","sad","surprised","oh","ou","oops","startled","relaxed","wink_left","wink_right","smile","neutral")
 GESTURES = EMOTIONS + ("glance","hair")
 MOVES = ("walk","jump","sit","dismount","peek","playful_exit","rest",*DANCES)
 XML = f"""<node><interface name="{INTERFACE}"><method name="Call">

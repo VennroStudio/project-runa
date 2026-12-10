@@ -9,7 +9,7 @@ const face={
 function check(test,label){if(!test)throw Error(label);}
 applyFace(face,{});
 check(values.neutral===1,'initial pose');
-for(const [gesture,name] of Object.entries({smile:'relaxed',pleased:'happy',oops:'sad',annoyed:'angry',surprised:'surprised',oh:'oh',neutral:'neutral'})){
+for(const [gesture,name] of Object.entries({smile:'relaxed',pleased:'happy',oops:'sad',annoyed:'angry',surprised:'surprised',oh:'oh',ou:'ou',neutral:'neutral'})){
   applyFace(face,{gesture,expressionWeight:1},.6,.3,1);
   check(values[name]===1 && Object.values(values).filter(v=>v>0).length===1,'isolated preset '+name);
 }
@@ -17,6 +17,13 @@ applyFace(face,{gesture:'oh',expressionWeight:1,blink:1,mouth:.88},1);
 check(values.oh===1 && !values.aa && !values.surprised && !values.blink && !values.happy,'O stays intact during speech');
 applyFace(face,{gesture:'oh',expressionWeight:0,mouth:.52});
 check(!values.oh && values.aa===.52,'live speech resumes');
+for(const age of [.01,.1,.62,.78]){
+  const strength=age<.065?.1:1;
+  applyFace(face,{gesture:'ou',expressionWeight:strength,gestureAge:age,mouth:1},.85);
+  check(values.ou===strength && !values.aa && !values.oh && !values.happy,'U suppresses A even on a loud onset');
+}
+applyFace(face,{gesture:'oops',expressionWeight:1,mouth:.34});
+check(!values.ou && values.sad===1 && values.aa===.34,'the admission returns to normal speech');
 for(const side of ['left','right']){
   applyFace(face,{gesture:'wink_'+side,expressionWeight:1,wink:1,blink:1});
   check(!values.blink && values.blinkLeft===Number(side==='left') && values.blinkRight===Number(side==='right'),'isolated wink');
