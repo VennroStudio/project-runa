@@ -792,18 +792,23 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
   }
   function computer(){
     // Each hand gets a reach, a readable hold and a full return before the next cue.
-    const halfCycle=3.1;
+    const halfCycle=5.8;
     const phase=workingTime%(2*halfCycle);
     const leftTurn=phase<halfCycle;
     const t=phase%halfCycle;
-    const reach=ramp(t,.40,1.18)*(1-ramp(t,1.92,2.77));
+    const reach=ramp(t,.40,1.65)*(1-ramp(t,3.90,5.12));
+    // Alternate a quiet held point with a small outward trace. Then lower
+    // the hand completely before nodding back toward the center.
+    const trace=Math.floor(workingTime/halfCycle)%4>=2
+      ? ramp(t,2.10,2.86)*(1-ramp(t,3.10,3.78)) : 0;
+    const nod=ramp(t,5.13,5.40)*(1-ramp(t,5.40,5.78));
     for(const s of [-1,1]){
       const h=s>0?frame.left:frame.right;
       const extension=(s>0)===leftTurn?reach:0;
       // At zero influence the ordinary standing rig supplies the entire arm.
       h.weight=extension;
       h.pad=0;
-      h.wrist.set(s*.185,.132,.102);
+      h.wrist.set(s*(.185+.022*trace),.132+.009*trace,.102);
       h.facing.set(s*.06,.987,.15).normalize();
       h.thumb.set(-s*.89,.13,.16).normalize();
       h.curl=.83;
@@ -812,7 +817,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     const head=vrm.scene.worldToLocal(bones.head.getWorldPosition(temp));
     const pointing=leftTurn?frame.left:frame.right;
     const eyeLevel=(head.y-anchor.y)/(height*scale);
-    frame.look.set(pointing.wrist.x*reach,mix(eyeLevel,pointing.wrist.y+.035,reach),.44);
+    frame.look.set(pointing.wrist.x*reach,mix(eyeLevel,pointing.wrist.y+.035,reach)-.04*nod,.44);
   }
   function matchesRequest(){
     return active===requested && side===(requested==='computer'?1:requestedSide) &&

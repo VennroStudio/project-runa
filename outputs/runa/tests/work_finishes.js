@@ -143,10 +143,15 @@ print('Verified seated and standing work finishes with either portal orientation
   const conductor=createProps(T,{scene},bones,1.6,null,{screenActivities:true});
   conductor.set('computer','conductor',1);
   const states=[];
-  for(let i=0;i<320;i++){
+  const held={left:0,right:0},longest={left:0,right:0};
+  for(let i=0;i<510;i++){
     const frame=conductor.update(.05,true,{x:.9,y:.2},0,null);
     if(!frame?.operating)continue;
     const {left,right,look}=frame;
+    for(const [name,hand] of Object.entries({left,right})){
+      held[name]=hand.weight>.99?held[name]+.05:0;
+      longest[name]=Math.max(longest[name],held[name]);
+    }
     check(left.point===1 && right.point===1,'both index fingers stay extended');
     const leftOut=left.weight>.01, rightOut=right.weight>.01;
     check(!(leftOut && rightOut),'one hand returns before the other points');
@@ -156,9 +161,10 @@ print('Verified seated and standing work finishes with either portal orientation
     if(rightOut)check(look.x<0 && right.facing.y>.98 && left.weight===0,'right index up, left arm at rest');
     if(Math.abs(look.x)<1e-6)check(left.weight<1e-4 && right.weight<1e-4,'both arms return to their standing pose');
   }
+  check(Math.min(longest.left,longest.right)>=2,'each hand holds the upward point for two seconds');
   check(states.slice(0,9).join(',')==='center,left,center,right,center,left,center,right,center','left-first sequence repeats smoothly');
   let raised=false;
-  for(let i=0;i<130 && !raised;i++)raised=conductor.update(.05,true,null,0,null).right.weight>.99;
+  for(let i=0;i<240 && !raised;i++)raised=conductor.update(.05,true,null,0,null).right.weight>.99;
   check(raised,'right index reaches its high pose before stopping');
   conductor.set(null);
   let previous=1;
