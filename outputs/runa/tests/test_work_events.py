@@ -266,7 +266,7 @@ class Results(unittest.TestCase):
         app.walk.pose=('still',1)
         for kind in ('research','code','computer','paint','inspect_image','think'):
             self.assertTrue(control.command({'op':'preview','name':kind})['ok'])
-            app.activities.event.assert_called_with(kind,'local-preview',True,lifetime=7)
+            app.activities.event.assert_called_with(kind,'local-preview',True,lifetime=75 if kind=='computer' else 7)
         for outcome in ('failure','cancelled','unknown'):
             self.assertIn(outcome,control.command({'op':'list'})['activities'])
             self.assertTrue(control.command({'op':'preview','name':outcome})['ok'])

@@ -353,9 +353,13 @@ class WorkScenes:
 
     def operating(self, kind):
         if self.showing==kind and not self.stow_until:
+            now=time.monotonic()
+            preview=self.calls.get("local-preview")
+            if kind=="computer" and preview and preview[0]==kind and not self.has_operated:
+                self.calls["local-preview"]=(kind,preview[1],now+32,preview[3])
             self.has_operated=True
             self.carry_cards=False
-            self.hold_until=time.monotonic()+1.6
+            self.hold_until=now+1.6
 
     def stowed(self):
         if self.stow_until:

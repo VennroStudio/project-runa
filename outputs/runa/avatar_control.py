@@ -121,6 +121,9 @@ class AvatarControl:
             if alongside and name != "code":
                 raise ValueError("Combined previews require a code scene")
             lifetime = 14 if alongside else 7
+            if name == "computer":
+                # Allow time to arrive. Once positioned, show several complete gestures.
+                lifetime = 32 if app.activities.showing == name and app.activities.has_operated else 75
             app.activities.event(name,"local-preview",True,lifetime=lifetime)
             for extra in dict.fromkeys(alongside):
                 app.activities.event(extra,"local-preview/"+extra,True,lifetime=lifetime)
