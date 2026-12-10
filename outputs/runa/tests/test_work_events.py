@@ -11,6 +11,15 @@ from work_scenes import WorkScenes
 
 
 class Results(unittest.TestCase):
+    def test_search_burst_keeps_the_current_frame_and_the_latest_query(self):
+        from work_scenes import SearchSequence
+        sequence = SearchSequence()
+        for i in range(10):
+            sequence.add({'stage': 'query', 'query': f'query {i}'}, now=1)
+        self.assertEqual(sequence.at(1)['query'], 'query 0')
+        self.assertEqual(sequence.at(5)['query'], 'query 9')
+        self.assertLessEqual(len(sequence.steps), 6)
+
     def test_viewer_file_uri_arrives_after_the_wrapper(self):
         from work_events import _side_detail
         self.event("room", "item_completed", "t",
@@ -127,6 +136,21 @@ class Results(unittest.TestCase):
         self.event('a','task_complete','older-turn')
         self.event('a','task_complete','t')
         self.assertEqual(self.outcomes(), [('a','success')])
+
+    def test_late_aborted_turn_cannot_discard_the_current_search_page(self):
+        app = Mock(ready=True)
+        scenes = WorkScenes(app)
+        self.watch = _Lifetimes(scenes.event)
+        owner = 'a'
+        self.event(owner, 'task_started', 'new')
+        item = dict(type='Extension', kind='web.search', id='s',
+                    action=dict(type='search', query='terrain'))
+        self.event(owner, 'item_started', 'new', item=item)
+        sequence = scenes.searches[owner]
+        self.event(owner, 'turn_aborted', 'old')
+        self.assertIs(scenes.searches.get(owner), sequence)
+        self.event(owner, 'turn_aborted', 'new')
+        self.assertNotIn(owner, scenes.searches)
 
     def test_interrupted_and_missing_exit(self):
         self.command("a","first","go test ./...","running",None,"item_started")
@@ -334,28 +358,6 @@ class Results(unittest.TestCase):
                     "echo ok > 'src/my file.js'",
                     "python3 - <<'PYTHON'\nfrom pathlib import Path\np=Path('src/my file.js')\np.write_text('foo')\np=Path('other.py')\nPYTHON"):
             self.assertEqual(_shell_caption(cmd,False),'Editing · my file.js')
-
-    def test_preview_keeps_existing_kinds_and_exposes_four_outcomes(self):
-        from avatar_control import AvatarControl
-        control=AvatarControl.__new__(AvatarControl)
-        app=control.app=Mock(ready=True)
-        control.pending=control.started=control.reply_face=None
-        app.walk.pose=('still',1)
-        for kind in ('research','code','computer','paint','inspect_image','think'):
-            self.assertTrue(control.command({'op':'preview','name':kind})['ok'])
-            app.activities.event.assert_called_with(kind,'local-preview',True,lifetime=75 if kind=='computer' else 7)
-        for outcome in ('failure','cancelled','unknown'):
-            self.assertIn(outcome,control.command({'op':'list'})['activities'])
-            self.assertTrue(control.command({'op':'preview','name':outcome})['ok'])
-            app.js.assert_called_with('workResult',outcome)
-        for value in ('success','found','empty'):
-            self.assertIn(value,control.command({'op':'list'})['activities'])
-            self.assertTrue(control.command({'op':'preview','name':value})['ok'])
-            kind,token,started,outcome=app.activities.event.call_args.args
-            self.assertEqual(kind,'test_result' if value=='success' else 'search_result')
-            self.assertTrue(token.startswith('local-preview/'))
-            self.assertFalse(started)
-            self.assertEqual(outcome,value)
 
     def test_one_paint_scene_stows_after_last_generation(self):
         app=Mock(ready=True)

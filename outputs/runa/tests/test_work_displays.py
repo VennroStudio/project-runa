@@ -176,7 +176,7 @@ class ProjectedDisplay(unittest.TestCase):
         self.assertTrue(70 <= row[19*4+3] <= 160)  # transparent glass right up to the seam
         self.assertEqual(row[20*4+3], 0)
         self.assertEqual(uploads.call_count, 1)
-        self.assertEqual(uploads.call_args.args[2], uploads.call_args.args[3])
+        self.assertEqual(len(uploads.call_args.args), 3)
         self.assertEqual(uploads.call_args.args[:2], ('search','research'))
         self.assertTrue(all(url.startswith('data:image/png;base64,') for url in uploads.call_args.args[2:]))
         screen.show(card, (108,15,50,30,face), 'research', viewport)

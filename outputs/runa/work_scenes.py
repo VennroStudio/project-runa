@@ -6,6 +6,7 @@ KINDS = ("research", "code", "computer", "paint", "inspect_image", "think")
 SIDE_ACTIVITIES = ("research", "paint", "inspect_image")
 SEARCH_OUTCOMES = ("found", "empty")
 OUTCOMES = ("success", "failure", "cancelled", "unknown")
+_SEARCH_DWELL = {'query': .4, 'results': .55, 'open': 1.65, 'find': .65}
 
 
 def chat_id(owner):
@@ -39,14 +40,17 @@ class SearchSequence:
                     visible[-1] = selected
                 view.update(rows=visible, selected=visible.index(selected), query=self.query)
         self.updated = now
+        # Preserve the frame currently on screen while dropping old history.
+        # A burst of future steps must not evict the only visible frame.
+        while len(self.steps) > 1 and self.steps[1][0] <= now:
+            self.steps.popleft()
         start = now
         if self.steps:
             last, previous = self.steps[-1]
             if previous == view:
                 return
-            dwell = {'query': .4, 'results': .55, 'open': 1.65, 'find': .65}
-            start = max(start, last + dwell[previous['stage']])
-        if start > now + 2.8:
+            start = max(start, last + _SEARCH_DWELL[previous['stage']])
+        if len(self.steps) == self.steps.maxlen or start > now + 2.8:
             # Stay near current work during a burst rather than replaying a long backlog.
             self.steps.pop()
             start = max(now, self.steps[-1][0] + .55) if self.steps else now
@@ -223,9 +227,6 @@ class WorkScenes:
                 self.side_details.pop(token, None)
         self.coding = {k:v for k,v in self.coding.items() if now-v[2] < 1800}
         self.reading = {k:v for k,v in self.reading.items() if now-v[1] < 1800}
-        preview=self.calls.get("local-preview")
-        if preview:
-            return preview[0], preview[1], preview[3]
         calls = [c for c in self.calls.values() if c[0]!="think"]
         if calls:
             # Keep the canvas out across concurrent tools until the last generation ends.
@@ -377,9 +378,6 @@ class WorkScenes:
     def operating(self, kind):
         if self.showing==kind and not self.stow_until:
             now=time.monotonic()
-            preview=self.calls.get("local-preview")
-            if kind=="computer" and preview and preview[0]==kind and not self.has_operated:
-                self.calls["local-preview"]=(kind,preview[1],now+32,preview[3])
             self.has_operated=True
             self.carry_cards=False
             self.hold_until=now+1.6

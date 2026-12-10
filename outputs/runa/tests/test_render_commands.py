@@ -17,10 +17,10 @@ class Commands(unittest.TestCase):
         q=RenderCommands()
         for op,args in [('gaze',(1,2)),('audio',(.2,)),('walkDistance',(.1,2)),
                         ('gaze',(3,4)),('walkDistance',(.3,1)),('travel',('sit',1)),
-                        ('walkDistance',(.2,0)),('expression',('amused',))]:
+                        ('walkDistance',(.2,0)),('workPositioned',(True,))]:
             q.add(op,args)
         batch=q.take()
-        self.assertEqual([x[0] for x in batch],['gaze','audio','walkDistance','travel','walkDistance','expression'])
+        self.assertEqual([x[0] for x in batch],['gaze','audio','walkDistance','travel','walkDistance','workPositioned'])
         self.assertEqual(batch[0][1],(3,4))
         self.assertAlmostEqual(batch[2][1][0],.4)
         self.assertEqual(batch[4][1],(.2,0))

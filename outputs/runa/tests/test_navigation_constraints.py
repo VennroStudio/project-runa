@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from roaming import Walk
+from roaming import Walk, monitor_path
 
 
 LEFT=(0,0,1080,1920)
@@ -55,6 +55,30 @@ class Desktop:
 
 
 class Constraints(unittest.TestCase):
+    def test_monitor_removed_before_crossing_cancels_the_transition(self):
+        desk=Desktop()
+        walk=desk.walk
+        walk.phase="annoyed"
+        walk.animate("annoyed",1)
+        walk.destination=RIGHT
+        walk.wait_until=desk.time
+        desk.app.layout=[LEFT]
+
+        desk.frames(1)
+
+        self.assertEqual(walk.phase,"rest")
+        self.assertEqual(walk.pose[0],"still")
+        self.assertIsNone(walk.destination)
+        self.assertFalse(walk.route)
+        self.assertFalse(walk.request_peek(1500,800,*desk.window.pos,*SIZE))
+
+    def test_monitor_route_prefers_connected_legs_around_an_empty_corner(self):
+        start=(0,0,1000,700)
+        turn=(1000,0,1000,700)
+        end=(1000,700,1000,700)
+        self.assertEqual(monitor_path([start,end,turn],start,end),[start,turn,end])
+        self.assertEqual(monitor_path([start,turn],start,end),[])
+
     def test_requested_peek_reaches_neighbor_with_cursor_still_on_source(self):
         for seated in (False,True):
             desk=Desktop(pos=(250,485) if seated else (250,1504))

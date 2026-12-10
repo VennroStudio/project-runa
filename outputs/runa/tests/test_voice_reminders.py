@@ -60,3 +60,9 @@ class VoiceReminders(unittest.IsolatedAsyncioTestCase):
         self.expire()
         self.assertEqual(self.timer.collect("here",job["id"])["state"],"inactive")
         with self.assertRaises(ValueError):self.timer.schedule("different",1,"wrong chat")
+
+    async def test_unrepresentable_delay_is_rejected_before_writing(self):
+        with self.assertRaisesRegex(ValueError, "Слишком большая"):
+            self.timer.schedule("here", 10 ** 1000, "test")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reminders").fetchone()[0], 0)

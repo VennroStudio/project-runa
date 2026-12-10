@@ -1,11 +1,11 @@
 {
   "name": "runa",
-  "version": "1.6.15",
-  "description": "Runa desktop companion with conversational expressions, voice timing and movement controls",
+  "version": "1.6.17",
+  "description": "Runa desktop companion with Codex work activity, lip sync, and voice reminders",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Runa",
-    "shortDescription": "Руна сопровождает речь и текст мимикой и жестами"
+    "shortDescription": "Руна показывает рабочие действия Codex и синхронизирует губы с голосом"
   }
 }

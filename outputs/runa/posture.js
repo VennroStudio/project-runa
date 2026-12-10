@@ -238,7 +238,7 @@ function createPosture(T, vrm, bones, height) {
     cursor.recoil=recoil;
   }
   const clapFingers=vec(),clapThumb=vec(),clapRotation=new T.Quaternion();
-  function pose(mode,seated,walkBlend,phase,dt,action,brace,plane,idleHairTime,elapsed,fold,laugh,workFrame,direction=1,viewHalf=Infinity,clap=0,clapClose=0,relief=0,surprise=0,joy=0,joyBeat=0,curious=0,slip=0) {
+  function pose(mode,seated,walkBlend,phase,dt,action,brace,plane,idleHairTime,elapsed,fold,workFrame,direction=1,viewHalf=Infinity,clap=0,clapClose=0,relief=0) {
     const idle=mode==='still' || mode==='arrive' || mode==='settle' || mode==='rise' || mode==='warp_in' || mode==='warp_out',walk=mode==='walk';
     const weight=1-Math.exp(-dt*15);
     for(const arm of armData){
@@ -252,30 +252,21 @@ function createPosture(T, vrm, bones, height) {
       }
       arm.holdingThought=thoughtful;
       const gripWeight=workHand?workFrame.weight*workHand.weight:0;
-      // The other hand keeps typing. A hand supporting a prop stays on its grip.
-      const canGesture=workFrame?.kind==='code'?s<0:!gripWeight;
-      const point=s<0 && canGesture?curious:0;
-      const forehead=s<0 && canGesture?slip:0;
-      const total=surprise+joy+point+forehead;
-      const expressive=canGesture?Math.min(1,total)*(s<0?1-brace:1):0;
-      const happy=total?joy/total:0;
-      const lift=total?point/total:0,shy=total?forehead/total:0;
       arm.edgeLimit=mode==='peek'?.38:0;
       const peek=mode==='peek' && s===Math.sign(direction)?smooth(action/.26):0;
-      const freeToPlay=(mode==='still'||mode==='sit') && !gripWeight && !brace && !fold && !laugh;
+      const freeToPlay=(mode==='still'||mode==='sit') && !gripWeight && !brace && !fold;
       const availableSide=workFrame && ((s>0?workFrame.right:workFrame.left).weight>.05);
       const play=freeToPlay && (availableSide || cursor.side===s)?cursor.strength:0;
       const reachCue=Math.max(peek,play);
-      arm.occupied=Math.max(gripWeight,play,clap,expressive);
+      arm.occupied=Math.max(gripWeight,play,clap);
       const lapWeight=s>0?Math.max(seated,brace):seated;
       position(arm.upper,shoulder);
       const brushTime=mode==='arrive'?action:mode==='still'?idleHairTime+1.36:-Infinity;
       const brush=s>0 && arm.palmBasis?gesture(brushTime,1.36,2.14,2.72,3.55):0;
       // Tuck the lower forearm first; the other forearm settles above it.
       const crossed=s<0?fold:smooth(fold);
-      const belly=s>0?laugh*(1-crossed):0;
-      const acrossBody=Math.max(crossed,belly);
-      arm.crossed=Math.max(acrossBody,gripWeight,play,clap,expressive);
+      const acrossBody=crossed;
+      arm.crossed=Math.max(acrossBody,gripWeight,play,clap);
       arm.restPalm=walk||mode==='peek'?0:1-Math.max(lapWeight,brace,brush,acrossBody,gripWeight);
       if(brush){
         const stroke=smooth((brushTime-2.06)/.70);
@@ -316,11 +307,6 @@ function createPosture(T, vrm, bones, height) {
           goal.y=Math.max(goal.y,current.y+height*(.13-.08*seated));
         }
         wrist.lerp(goal,lapWeight);
-        if(belly){
-          position(bones.chest || bones.spine,goal);
-          goal.x+=height*.035;goal.y-=height*.045;goal.z+=height*.152;
-          wrist.lerp(goal,belly);
-        }
         if(crossed){
           position(bones.chest || bones.spine,goal);
           goal.x-=s*.040*height;
@@ -403,34 +389,11 @@ function createPosture(T, vrm, bones, height) {
         else goal.set(s*.58,-.88,-.36);
         pole.lerp(goal,gripWeight);
       }
-      if(expressive){
-        // Surprise opens both palms beside the shoulders. Joy lifts one loose
-        // fist, draws it down once, and leaves the other forearm low.
-        const high=s<0;
-        goal.copy(shoulder);
-        goal.x+=s*height*(.089+happy*(high?-.030:-.044));
-        goal.y+=height*(-.014+happy*(high?.09-.052*joyBeat:-.153));
-        goal.z+=height*(.119+happy*(high?-.022:.006));
-        if(lift){
-          current.copy(shoulder).addScaledVector(tipTarget.set(s*.078,.110,.098),height);
-          goal.lerp(current,lift);
-        }
-        if(shy){
-          // Come up outside the glass, then arc in toward the hairline.
-          position(bones.head,current);
-          current.x+=s*height*(.062+.064*Math.sin(Math.PI*expressive));
-          current.y+=height*.068;
-          current.z+=height*.113;
-          goal.lerp(current,shy);
-        }
-        wrist.lerp(goal,expressive);
-        pole.lerp(goal.set(s*(.75-.25*happy),-.84,-.35),expressive);
-      }
       // The animated grip already eases into place. Keep a planted palm
       // attached to the moving prop even on a slow rendering frame.
       reach(arm,dt===0?1:weight+(1-weight)*Math.max(gripWeight,clap));
       // Flatten the palms over the lap; give the fingers a small progressive curl at rest.
-      arm.freePalm=!expressive && !reachCue && !gripWeight && !clap && !acrossBody && !brush && !lapWeight && !brace;
+      arm.freePalm=!reachCue && !gripWeight && !clap && !acrossBody && !brush && !lapWeight && !brace;
       arm.frontRest=arm.freePalm && !walk;
       if(arm.palmBasis){
         relaxedFingers(arm);
@@ -450,17 +413,7 @@ function createPosture(T, vrm, bones, height) {
           fingerDirection.lerp(workHand.facing,gripWeight).normalize();
           pole.lerp(workHand.thumb,gripWeight).normalize();
         }
-        if(expressive){
-          const high=s<0;
-          fingerDirection.lerp(goal.set(s*(.19-.26*happy),.90-happy*(high?.10:.56),.34+.42*happy).normalize(),expressive).normalize();
-          pole.lerp(current.set(-s,.06,.22+.38*happy).normalize(),expressive).normalize();
-          if(lift)fingerDirection.lerp(goal.set(-s*.06,.99,.09).normalize(),lift*expressive).normalize();
-          if(shy){
-            fingerDirection.lerp(goal.set(-s*.86,.42,-.30).normalize(),shy*expressive).normalize();
-            pole.lerp(current.set(-s*.37,-.9,.08).normalize(),shy*expressive).normalize();
-          }
-        }
-        palm(arm,fingerDirection,pole,dt===0?1:weight+(1-weight)*Math.max(gripWeight,clap),brush*(1-gripWeight)*(1-clap)*(1-expressive),lapWeight*(1-expressive)*(1-acrossBody)*(1-reachCue)*(1-clap)*(thoughtful?1:1-gripWeight),brace,thoughtful?workHand:null,gripWeight);
+        palm(arm,fingerDirection,pole,dt===0?1:weight+(1-weight)*Math.max(gripWeight,clap),brush*(1-gripWeight)*(1-clap),lapWeight*(1-acrossBody)*(1-reachCue)*(1-clap)*(thoughtful?1:1-gripWeight),brace,thoughtful?workHand:null,gripWeight);
       }else arm.hand.quaternion.rotateTowards(identity,dt*4);
       if(arm.thumbGrip){
         const grasp=gripWeight?gripWeight*Math.min(1,workHand.curl*2.7):mode==='peek'?.30:0;
@@ -476,8 +429,7 @@ function createPosture(T, vrm, bones, height) {
         const angle=-s*(restingCurl*(1-.78*seated)*(1-brush)+brushCurl*brush+.26*crossed);
         const fingerCurl=gripWeight?(workHand.curl+(index===0?.35*workHand.tap:0)+(index===1?.60*workHand.snap:0))*(index===0?1-workHand.point:1):0;
         const gripAngle=angle*(1-play)*(1-gripWeight)*(1-clap)*(1-.9*relief)-s*fingerCurl*gripWeight;
-        const targetAngle=gripAngle*(1-expressive)-s*expressive*(happy*(s<0?.93:.31)+(index===0?0:lift*1.06)+shy*.10);
-        node.rotation.z+=(targetAngle-node.rotation.z)*(dt===0?1:weight);
+        node.rotation.z+=(gripAngle-node.rotation.z)*(dt===0?1:weight);
       }
     }
   }

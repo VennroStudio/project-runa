@@ -1,10 +1,11 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from desktop_geometry import CursorGesture, WindowStack
+from desktop_geometry import CursorGesture, EwmhDesktop, GLib, WindowStack, X, error
 
 
 class Input(unittest.TestCase):
@@ -107,3 +108,52 @@ class Input(unittest.TestCase):
         changed.assert_called_with(0,-1)
         stack.close()
         backend.close.assert_called_once()
+
+    def test_stack_removes_sources_if_x11_disconnects_between_events(self):
+        backend=Mock()
+        backend.snapshot.return_value=(0,0,((14,(60,200,400,300)),))
+        backend.drain.return_value=False
+        with patch.object(GLib,"io_add_watch",return_value=1), \
+                patch.object(GLib,"timeout_add_seconds",return_value=2), \
+                patch.object(GLib,"timeout_add",return_value=3), \
+                patch.object(GLib,"source_remove") as remove:
+            stack=WindowStack(backend,15,Mock())
+            stack.invalidate()
+            backend.drain.side_effect=error.ConnectionClosedError("server")
+            self.assertFalse(stack.readable(None,GLib.IO_IN))
+            stack.close()
+            self.assertEqual([call.args for call in remove.call_args_list],[(2,),(3,)])
+        self.assertTrue(stack.closed)
+        self.assertFalse(stack.visible)
+        backend.close.assert_called_once()
+
+    def test_stacking_fallback_uses_frame_order_from_the_x_server(self):
+        backend=EwmhDesktop.__new__(EwmhDesktop)
+        backend.root=Mock()
+        backend.root.query_tree.return_value.children=[SimpleNamespace(id=12),SimpleNamespace(id=11)]
+        backend.scale=lambda:1
+        backend.desktop=None
+        backend.cache={}
+        backend.watched={1,2,11,12}
+        first,second=(60,200,400,300),(80,210,400,300)
+        backend.read_window=Mock(side_effect=[(11,first),(12,second)])
+        props={"CLIENT_LIST":(1,2)}
+        backend.values=lambda _,name,kind:props.get(name,())
+        self.assertEqual(backend.snapshot(15)[-1],((2,second),(1,first)))
+        props["CLIENT_LIST_STACKING"]=(1,2)
+        backend.root.query_tree.reset_mock()
+        self.assertEqual(backend.snapshot(15)[-1],((1,first),(2,second)))
+        backend.root.query_tree.assert_not_called()
+        self.assertEqual(backend.read_window.call_count,2)
+
+    def test_shared_frame_events_invalidate_each_managed_window(self):
+        backend=EwmhDesktop.__new__(EwmhDesktop)
+        backend.root=SimpleNamespace(id=42)
+        backend.display=Mock()
+        backend.display.pending_events.side_effect=[1,0]
+        backend.display.next_event.return_value=SimpleNamespace(
+            type=X.ConfigureNotify,window=SimpleNamespace(id=11))
+        backend.owners={11:{1,2}}
+        backend.cache={1:None,2:None,3:None}
+        self.assertTrue(backend.drain())
+        self.assertEqual(backend.cache,{3:None})

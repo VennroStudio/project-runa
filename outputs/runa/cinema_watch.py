@@ -11,6 +11,8 @@ from urllib.parse import unquote, urlsplit
 import gi
 from gi.repository import Gio, GLib
 
+from rectangles import intersection, uncovered
+
 
 @dataclass(frozen=True)
 class Focus:
@@ -84,33 +86,6 @@ def matches_video(focus, player, visible_video):
     if focus.family in BROWSERS:
         return title_matches(focus.title, player.metadata.get('xesam:title')) and (player.fullscreen or visible_video)
     return kind == 'video' or player.fullscreen
-
-
-def intersection(first, second):
-    x,y,w,h = first
-    a,b,c,d = second
-    left,top = max(x,a),max(y,b)
-    width,height = min(x+w,a+c)-left,min(y+h,b+d)-top
-    return (left,top,width,height) if width > 0 and height > 0 else None
-
-
-def uncovered(rect, blockers):
-    parts = [rect]
-    for blocker in blockers:
-        remaining = []
-        for part in parts:
-            cut = intersection(part, blocker)
-            if cut is None:
-                remaining.append(part)
-                continue
-            x,y,w,h = part
-            a,b,c,d = cut
-            strips = ((x,y,w,b-y), (x,b+d,w,y+h-b-d), (x,b,a-x,d), (a+c,b,x+w-a-c,d))
-            remaining.extend(r for r in strips if r[2] and r[3])
-        parts = remaining
-        if not parts:
-            break
-    return tuple(parts)
 
 
 def visible_video(regions, video):

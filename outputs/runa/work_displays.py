@@ -281,14 +281,10 @@ class _Screen:
         if not self.card:
             return
         age = time.monotonic()-self.started
-        # Both faces use the same physical UVs: legible from Runa's seat,
-        # naturally mirrored through the glass from the opposite side.
-        if self.texture is None:
-            self.texture = face_texture(*self.card, self.thumbnail, age)
         if self.set_texture and (self.bay != self.sent_bay or (self.bay and content_changed)):
             if self.bay:
-                url = png_url(self.texture)
-                self.set_texture(self.key, self.bay, url, url)
+                # Both faces use the same pixels and keep their original UVs.
+                self.set_texture(self.key, self.bay, png_url(self._face_texture(age)))
             else:
                 self.set_texture(self.key, None, None, None)
             self.sent_bay = self.bay
@@ -300,7 +296,7 @@ class _Screen:
         if not isinstance(face, tuple):
             pixbuf = render_screen(width, height, face, *self.card, self.thumbnail, age)
         else:
-            warped = warp_texture(self.texture, (width, height), face)
+            warped = warp_texture(self._face_texture(age), (width, height), face)
             if self.hole:
                 # WebGL renders this portion in its depth buffer with the avatar.
                 warped.paste((0, 0, 0, 0), self.hole)
@@ -308,6 +304,11 @@ class _Screen:
             pixbuf = GdkPixbuf.Pixbuf.new_from_bytes(data, GdkPixbuf.Colorspace.RGB, True, 8,
                                                     width, height, 4*width)
         self.image.set_from_pixbuf(pixbuf)
+
+    def _face_texture(self, age):
+        if self.texture is None:
+            self.texture = face_texture(*self.card, self.thumbnail, age)
+        return self.texture
 
     def _clear_thumbnail(self):
         if self.pending:

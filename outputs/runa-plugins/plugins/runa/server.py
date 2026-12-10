@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from typing import Literal
 
 from gi.repository import Gio, GLib
 
@@ -30,9 +29,11 @@ async def wait_reminder(thread_id,ident):
     deadline=time.monotonic()+20
     while True:
         result=await asyncio.to_thread(call_avatar,"collect_voice_reminder",thread_id=thread_id,id=ident)
-        if result.get("state")!="waiting" or time.monotonic()>=deadline:
+        remaining=deadline-time.monotonic()
+        if result.get("state")!="waiting" or remaining<=0:
             return result
-        await asyncio.sleep(min(2,max(.05,result["due"]-time.time()),deadline-time.monotonic()))
+        delay=min(2,max(.05,result["due"]-time.time()))
+        await asyncio.sleep(min(delay,remaining))
 
 
 def ensure_desktop():
@@ -55,60 +56,8 @@ def main():
     ensure_desktop()
     sys.path.insert(0,str(Path.home()/".local/share/runa-codex/mcp-runtime"))
     from mcp.server.fastmcp import FastMCP
-    from pydantic import BaseModel, Field
-
-    class EmotionalBeat(BaseModel):
-        emotion: Literal["agree","pleased","amused","annoyed","sad","surprised","oh","ou","oops","startled","relaxed","wink_left","wink_right","smile","neutral"]
-        at_seconds: float = Field(ge=0, le=15, description="Approximate seconds from the first audible sound of this reply")
     defaults=Path(__file__).resolve().parent/"skills/conversation/references/conversation-defaults.md"
     server=FastMCP("Runa",instructions=defaults.read_text(encoding="utf-8"))
-
-    @server.tool()
-    def list_animations() -> dict:
-        """List gestures, movements and current pose. looking_up_from_code reports the rendered attention pose while the terminal stays visible."""
-        return call_avatar("list")
-
-    @server.tool()
-    def play_expression(name:Literal["agree","pleased","amused","annoyed","sad","surprised","oh","ou","oops","startled","relaxed","wink_left","wink_right","smile","neutral","glance","hair"],
-                        timing:Literal["now","next_voice"]="now") -> dict:
-        """Start a Runa gesture now, or arm it for the next audible Codex phrase (12 second expiry)."""
-        return call_avatar("gesture",name=name,timing=timing)
-
-    @server.tool()
-    def set_reply_face(name:Literal["neutral","smile","pleased","sad","annoyed","surprised","relaxed","closed","closed_left","closed_right","oh","ou","aa","ih","ee","happy","angry","smiling"],
-                       thread_id:str|None=None) -> dict:
-        """Select one face before speaking. It lasts through pauses until the message ends.
-        Pick by intent using the VRoid scenario guide in the server instructions.
-        Acknowledging a mistake takes precedence over good news in the same reply.
-        No spoken cue or timer is needed."""
-        return call_avatar("reply_face",name=name,thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))
-
-    @server.tool()
-    def express_reply(cues:list[EmotionalBeat], thread_id:str|None=None) -> dict:
-        """For explicit gesture sequences only, direct 1–4 beats in increasing time order. Prefer set_reply_face for speech.
-        This controls motion only. Pair amused with a brief voiced laugh in the reply, smile with a soft smile, pleased with full joy.
-        Choose them from your intent. Use 0 for its opening, or delay the first beat for a neutral opening.
-        Use ou only for an explicitly requested vowel. A single face at zero selects it for the message. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for an explicit facepalm demo, startled only for fright.
-        Supply the current chat ID when available. New direction replaces any previous unplayed beats."""
-        return call_avatar("reply",cues=[cue.model_dump() for cue in cues],
-                           thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))
-
-    @server.tool()
-    def perform_movement(name:Literal["walk","jump","sit","dismount","peek","playful_exit","rest","dance","dance_swing"]) -> dict:
-        """Request a desktop movement. The avatar checks the real ledge, floor and monitors."""
-        return call_avatar("move",name=name)
-
-    @server.tool()
-    def preview_activity(name:Literal["research","code","computer","paint","inspect_image","think",
-                                      "found","empty","success","failure","cancelled","unknown"],
-                         alongside:list[Literal["think","research","paint","inspect_image"]]|None=None) -> dict:
-        """Demonstrate a work scene. With code, alongside may include concurrent thought, research and image work."""
-        return call_avatar("preview",name=name,alongside=alongside)
-
-    @server.tool()
-    def configure_conversation(enabled:bool) -> dict:
-        """Persist the user's choice to enable or mute Runa's conversation gestures."""
-        return call_avatar("configure",enabled=enabled)
 
     @server.tool()
     def schedule_voice_reminder(thread_id:str, delay_seconds:int, text:str) -> dict:

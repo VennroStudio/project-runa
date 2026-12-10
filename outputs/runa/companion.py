@@ -24,12 +24,10 @@ from render_commands import RenderCommands
 from model_selection import ModelSelection
 from avatar_control import AvatarControl
 from work_displays import WorkDisplays
-from playful_exit import PlayfulExit
 from work_scenes import WorkScenes
 from work_events import follow_work
 from tray import Tray, preferences_window
 from bridge import ROOT, follow_audio
-from voice_session import follow_reply_boundaries
 from voice_reminders import VoiceReminders
 
 CONFIG = Path(GLib.get_user_config_dir())/"runa-codex"/"settings.json"
@@ -56,7 +54,6 @@ class Companion(Gtk.Application):
         self.stop=threading.Event()
         self.status="Loading model…"
         self.gaze=None
-        self.last_laugh=0.0
         self.prefs=json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
         self.pid=os.getpid()
         self.avatar_size=(0,0)
@@ -73,16 +70,16 @@ class Companion(Gtk.Application):
         self.work_compact=False
         self.render_commands=RenderCommands()
         self.render_scheduled=False
+        self.audio_lock=threading.Lock()
+        self.pending_audio=None
         self.work_displays=None
         self.workstation_projection=None
-        self.desk_attention=False
         self.workspace_screen=None
         self.workspace_entry=None
         self.workspace_serial=0
         self.workspace_primary=None
         self.walk=Walk(self)
         self.activities=WorkScenes(self)
-        self.playful_exit=PlayfulExit(self)
         self.leisure=Leisure(self)
         self.cinema_watch=None
         self.work_positioned=False
@@ -96,8 +93,7 @@ class Companion(Gtk.Application):
         Gtk.Application.do_startup(self)
         self.reminders=VoiceReminders(CONFIG.parent/"voice-reminders.sqlite")
         self.control=AvatarControl(self)
-        for name,kind,fn in [("expression","s",self.voice_expression),
-                             ("settings",None,lambda _:self.show_preferences()),
+        for name,kind,fn in [("settings",None,lambda _:self.show_preferences()),
                              ("probe",None,lambda _:self.js("probe")),
                              ("quit",None,lambda _:self.quit())]:
             act=Gio.SimpleAction.new(name,GLib.VariantType.new(kind) if kind else None)
@@ -118,9 +114,6 @@ class Companion(Gtk.Application):
         self.prefs[key]=value
         if key=="mouth_gain":
             self.js("gain",value)
-        elif key=="chat_gestures":
-            if not value:self.control.interrupt_reply()
-            self.js("chatGestures",value)
         elif key=="avatar_scale" and self.window:
             self.place_at_home(keep_perch=True)
         elif key in ("auto_cinema","auto_music"):
@@ -189,12 +182,11 @@ class Companion(Gtk.Application):
         GLib.timeout_add(16,self.walk_frame,w,None)
         GLib.timeout_add(45,self.tick)
         threading.Thread(target=follow_work,args=(self.stop,self.queue_work),daemon=True).start()
-        threading.Thread(target=follow_audio,args=(self.stop,self.enqueue,self.queue_laugh),daemon=True).start()
-        threading.Thread(target=follow_reply_boundaries,args=(self.stop,self.queue_reply_boundary),daemon=True).start()
+        # The watcher closes its Pulse subprocesses after GTK requests shutdown.
+        threading.Thread(target=follow_audio,args=(self.stop,self.enqueue),name="runa-audio").start()
 
     def enter_workspace(self,number,direction):
         now=time.monotonic()
-        self.playful_exit.stop()
         if self.leisure.busy or self.leisure.paused_dance:
             self.leisure.workspace_changed()
             self.avatar_size=self.size_for_layout(self.layout)
@@ -236,23 +228,6 @@ class Companion(Gtk.Application):
 
     def queue_work(self,kind,token,started,target=None):
         GLib.idle_add(self.activities.event,kind,token,started,target)
-
-    def queue_reply_boundary(self,thread,stamp,role):
-        GLib.idle_add(self.control.interrupt_reply,thread,stamp,role)
-
-    def queue_laugh(self,source):
-        GLib.idle_add(self.voice_expression,"amused",source)
-
-    def voice_expression(self,cue,source="manual",join_after=None):
-        if not self.prefs.get("chat_gestures",True):return
-        if source=="audio" and self.control.has_voice_direction():return
-        if cue=="amused" and self.ready:
-            now=time.monotonic()
-            if source!="plugin" and now-self.last_laugh<1.85:return
-            self.last_laugh=now
-            self.walk.make_room_for_laugh(now)
-            print("laugh cue",source,flush=True)
-        self.js("expression",cue,join_after)
 
     def areas(self):
         display=self.window.get_display()
@@ -420,8 +395,7 @@ class Companion(Gtk.Application):
     def js(self,method,*args):
         if self.ready:
             if method=="audio":
-                self.control.audio(args[0])
-                if args[0]>.015 and self.activities.showing=="code" and self.prefs.get("chat_gestures",True):
+                if args[0]>.015 and self.activities.showing=="code":
                     self.activities.hold_until=max(self.activities.hold_until,time.monotonic()+1.5)
             if method=="work" and args[0] is None and self.work_displays:
                 self.work_displays.hide()
@@ -479,12 +453,6 @@ class Companion(Gtk.Application):
         if kind=="workstationProjection":
             self.workstation_projection=data
             return
-        if kind=="renderedFace":
-            self.rendered_face=data
-            return
-        if kind=="deskAttention":
-            self.desk_attention=bool(data)
-            return
         if kind in ("entryPrepared","entryFinished"):
             if self.workspace_entry and data==self.workspace_serial:
                 if kind=="entryPrepared":self.entry_prepared=True
@@ -513,14 +481,28 @@ class Companion(Gtk.Application):
             self.models.restore()
             self.js("viewport",self.avatar_size[1])
             self.js("gain",self.prefs.get("mouth_gain",1.55))
-            self.js("chatGestures",self.prefs.get("chat_gestures",True))
             if self.workspace_entry:self.enter_workspace(*self.workspace_entry)
             else:self.walk.reset(time.monotonic())
+        elif kind=="rendererError":
+            self.restart_after_renderer_failure(data)
+            return
         elif kind=="error":self.status=str(data)
         print(kind,json.dumps(data,ensure_ascii=False),flush=True)
 
     def enqueue(self,kind,*args):
-        GLib.idle_add(self.js,kind,*args)
+        with self.audio_lock:
+            pending=self.pending_audio is not None
+            self.pending_audio=(kind,args)
+        if not pending:
+            GLib.idle_add(self.flush_audio)
+
+    def flush_audio(self):
+        with self.audio_lock:
+            sample,self.pending_audio=self.pending_audio,None
+        if sample and not self.stop.is_set():
+            kind,args=sample
+            self.js(kind,*args)
+        return GLib.SOURCE_REMOVE
 
     def walk_frame(self, _widget, _clock):
         if self.ready and self.layout:
@@ -537,7 +519,6 @@ class Companion(Gtk.Application):
                     return True
                 self.floor_target=None
             if not self.workspace_entry:
-                if self.playful_exit.advance(now):return True
                 if self.leisure.mode in DANCES and not self.leisure.departing:
                     if self.walk.support or self.walk.flight or self.walk.warp_target:
                         self.walk.step(now)
@@ -554,9 +535,6 @@ class Companion(Gtk.Application):
         if now>=self.next_layout_check:
             self.next_layout_check=now+1
             if self.areas()!=self.layout:self.place_at_home()
-        if self.playful_exit.phase:
-            self.work_displays.hide()
-            return True
         self.activities.update(now)
         cards = self.activities.side_screens(now)
         if not self.workspace_entry and not self.leisure.busy:
@@ -622,15 +600,19 @@ class Companion(Gtk.Application):
         return True
 
     def renderer_terminated(self,_view,reason):
-        if self.stop.is_set():
+        self.restart_after_renderer_failure(reason.value_nick)
+
+    def restart_after_renderer_failure(self,reason):
+        if self.stop.is_set() or self.renderer_failed:
             return
         self.renderer_failed=True
         self.ready=False
-        print("Runa renderer terminated:",reason.value_nick,file=sys.stderr,flush=True)
+        print("Runa renderer stopped:",reason,file=sys.stderr,flush=True)
         self.quit()
 
     def do_shutdown(self):
         self.stop.set()
+        self.control.close()
         if self.cinema_watch:self.cinema_watch.close()
         if self.walk.window_stack:self.walk.window_stack.close()
         if self.work_displays:self.work_displays.close()

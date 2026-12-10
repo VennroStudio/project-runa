@@ -72,16 +72,15 @@ async function init() {
     return result;
   }
   let volume=0, gain=1.55, heard=0, targetX=0, targetY=0, previous=performance.now();
-  let lastVoice=-Infinity,chatGestures=true,deskAttention=false;
-  let cue=null, cueStart=0, outcome=null, outcomeStart=0, propResult=false;
+  let lastVoice=-Infinity;
+  let outcome=null, outcomeStart=0, propResult=false;
   let roundedAudio=false, heardU=0;
-  let uRelease=.79, carryU=0, uSpeechStart=null, releaseLipsAt=Infinity;
   let entry=null;
 
   function placeAtEdge(offset){
     canvas.style.transform=offset?'translateX('+offset+'%)':'';
   }
-  const state={x:0,y:0,mouth:0,blink:0,smile:0,nod:0,laugh:0,chuckle:0};
+  const state={x:0,y:0,mouth:0,blink:0,nod:0};
   function draw(now) {
     const interval=now-previous;
     if(interval>0)intervals[frameCount++ % intervals.length]=interval;
@@ -94,61 +93,28 @@ async function init() {
     // The playback tap is quiet. Expand audible syllables without amplifying
     // the speakers or extending speech detection into the release envelope.
     if(level>.015)lastVoice=now;
-    if(state.replyFace && level>.015)state.replyVoiced=true;
     const target=level>.015?1-Math.exp(-10*(level-.01)):0;
     const rate=target>state.mouth?48:19;
     state.mouth+=(target-state.mouth)*(1-Math.exp(-rate*dt));
     if(state.mouth<.005)state.mouth=0;
     state.speaking=now-lastVoice<380;
-    state.articulation=Math.min(1,(now-lastVoice<170?1:Math.max(0,(380-now+lastVoice)/210)));
     state.searching=searching;
     state.thoughtOverlay=thoughtSince===null || state.speaking?0:(now-thoughtSince)/1000;
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);
-    // Explicit voice cues drive standard VRM controls directly.
-    const age=(now-cueStart)/1000;
-    const duration=cue==='ou'?uRelease+.26:cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
-    const phase=Math.min(1,age/duration);
-    const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-    const strength=cue==='ou'?smooth(age/.065)*(1-smooth((age-uRelease)/.26))
-      :cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
-      :cue?smooth(age/(carryU?.46:cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
-    state.carryU=carryU*(1-smooth(age/.46));
-    // Keep the gaze and shoulders on the slower cue clock. The lips have
-    // their own release so the first word can start before the face settles.
-    if(uSpeechStart!==null && now-uSpeechStart>=180 && now-lastVoice>=55)
-      releaseLipsAt=Math.min(releaseLipsAt,now-55);
-    const heldU=cue==='ou'?strength:state.carryU;
-    // Playback rounds just the lips, even on an undirected reply. Keep the
-    // authored O and the initial U in charge. Expire stale audio on stream loss.
     const round=now-heard<95 && level>.015 ? Number(roundedAudio) : 0;
     heardU+=(round-heardU)*(1-Math.exp(-dt*(round>heardU?48:37)));
     if(heardU<.01)heardU=0;
-    const spokenU=chatGestures && !state.replyFace && !(cue==='oh' && strength>0) ? heardU : 0;
-    state.ouWeight=Math.max(heldU*(1-smooth((now-releaseLipsAt)/110)),spokenU);
-    // Sustain eye contact through word breaks, then release the desk gently.
-    const glance=1-smooth((now-lastVoice-650)/600);
-    const reaction=cue && cue!=='hair' && cue!=='glance'
-      ? smooth(age/.20)*(1-smooth((age-duration+.35)/.65)):0;
-    const desired=chatGestures?Math.max(glance,reaction):0;
-    state.attention=(state.attention||0)+(desired-(state.attention||0))*(1-Math.exp(-13*dt));
+    state.ouWeight=heardU;
+    // Look up from the desk through short pauses in playback.
+    const gazeRelease=Math.max(0,Math.min(1,(now-lastVoice-650)/600));
+    const attention=1-gazeRelease*gazeRelease*(3-2*gazeRelease);
+    state.attention=(state.attention||0)+(attention-(state.attention||0))*(1-Math.exp(-13*dt));
     const resultPhase=Math.min(1,(now-outcomeStart)/1450);
     const resultWeight=outcome?Math.sin(Math.PI*resultPhase)**2:0;
-    state.nod=(cue==='agree' ? strength*(.10+.17*(1-Math.cos(phase*Math.PI*4))*.5) : 0)
-      +resultWeight*(outcome==='success'?.13:outcome==='failure'?.095:.035);
+    state.nod=resultWeight*(outcome==='success'?.13:outcome==='failure'?.095:.035);
     state.resultShake=outcome==='failure'?.10*resultWeight*Math.sin(resultPhase*Math.PI*3):0;
-    // Two short voiced pulses. The smile lingers without another shoulder beat.
-    const laughPhase=Math.min(1,age/.80);
-    state.laugh=cue==='amused'?smooth(age/.12)*(1-smooth((age-.52)/.28)):0;
-    state.chuckle=state.laugh*Math.sin(Math.PI*2*laughPhase)**2*(1-.32*laughPhase);
-    const grin=cue==='amused'?.62*smooth(age/.16)*(1-smooth((age-.60)/.82)):0;
-    state.smile=state.replyFace?0:Math.max(cue==='pleased'?strength*.79:state.laugh*.86,grin,outcome==='success'?.22*resultWeight:0);
     state.workFinish=propResult && now-outcomeStart<2150
       ? {value:outcome,age:(now-outcomeStart)/1000} : null;
-    state.expressionWeight=strength;
-    state.wink=cue==='wink_left'||cue==='wink_right'
-      ? smooth(age/.14)*(1-smooth((age-.35)/.22)):0;
-    state.gesture=cue;
-    state.gestureAge=(now-cueStart)/1000;
     if(entry?.walking){
       const before=entry.progress;
       entry.elapsed+=dt;
@@ -172,13 +138,18 @@ async function init() {
     if(state.terminal)taskMotion.age+=dt;
     state.taskMotion=taskMotion;
     avatar.update(dt,state);
-    if(Boolean(state.deskAttention)!==deskAttention){
-      deskAttention=Boolean(state.deskAttention);
-      notify('deskAttention',deskAttention);
-    }
     reportWorkstation(state.workstation,now);
     drawLayers(state);
-    requestAnimationFrame(draw);
+  }
+
+  function renderFrame(now){
+    try{
+      draw(now);
+    }catch(error){
+      notify('rendererError',error?.stack||String(error));
+      return;
+    }
+    requestAnimationFrame(renderFrame);
   }
   function syncCandidate(candidate){
     cardImages.sync(candidate);
@@ -264,7 +235,6 @@ async function init() {
   window.runa={
     workCard:cardImages.set,
     prepareModel,activateModel,commitModel,discardModel,frameStats,
-    playfulOffset(percent){document.body.style.transform=percent ? "translateX("+percent+"%)" : "";},
     prepareEntry(serial,direction){
       entry={serial,direction,walking:false,elapsed:0,progress:0};
       placeAtEdge(-direction*90);
@@ -314,29 +284,10 @@ async function init() {
     gaze(x,y){targetX=x;targetY=y;},
     audio(level,rounded=false){volume=level;roundedAudio=rounded;heard=performance.now();},
     gain(value){gain=value;},
-    chatGestures(enabled){chatGestures=enabled;if(!enabled){cue=null;carryU=0;state.replyFace=null;}},
-    replyFace(value){
-      state.replyFace=chatGestures?value:null;
-      state.replyVoiced=false;
-      if(value){cue=null;carryU=0;uSpeechStart=null;releaseLipsAt=Infinity;heardU=0;}
-    },
-    expression(value,joinAfter){
-      if(['agree','pleased','amused','annoyed','sad','surprised','oh','ou','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
-        // Keep U through brief voice gaps. Never start the next beat without
-        // its playback cue, and release normally if the reply is interrupted.
-        carryU=cue==='ou' && state.gesture==='ou' && (value==='oops'||value==='sad')?state.expressionWeight:0;
-        uRelease=value==='ou' && joinAfter>0?Math.min(1.95,joinAfter+.35):.79;
-        cue=value;cueStart=performance.now();
-        if(!carryU){
-          uSpeechStart=value==='ou' && joinAfter>0?cueStart:null;
-          releaseLipsAt=uSpeechStart===null?Infinity:cueStart+Math.min(400,joinAfter*1000);
-        }else releaseLipsAt=Math.min(releaseLipsAt,cueStart);
-      }
-    },
     probe(){notify('probe',{...state,cardBays:cardImages.visibleBays(),danceClip:current.clip??null});}
   };
   addEventListener('resize',()=>avatar.resize());
-  requestAnimationFrame(draw);
+  requestAnimationFrame(renderFrame);
   notify('ready',true);
 }
 

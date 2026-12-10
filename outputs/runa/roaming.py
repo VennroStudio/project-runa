@@ -2,6 +2,7 @@
 from collections import deque
 from dataclasses import dataclass
 from work_scenes import KINDS
+from rectangles import area as rect_area, intersection
 import heapq
 import math
 import time
@@ -39,8 +40,7 @@ def perch_hip(support,width,height):
 
 
 def overlap(x, y, w, h, rect):
-    rx, ry, rw, rh = rect
-    return max(0, min(x+w, rx+rw)-max(x, rx))*max(0, min(y+h, ry+rh)-max(y, ry))
+    return rect_area(intersection((x,y,w,h),rect))
 
 
 def containing(areas, x, y):
@@ -59,22 +59,39 @@ def gaps(a,b):
 
 def monitor_path(areas,start,end):
     # Prefer contiguous work areas; avoid cutting across a gap in an L-shaped layout.
-    queue=[(0,[start])]
-    visited=set()
+    if start not in areas or end not in areas:
+        return []
+    if start==end:
+        return [start]
+    if len(areas)==2:
+        return [start,end]
+    queue=[(0,start)]
+    best={start:0}
+    parent={}
+    unvisited=set(areas)
     while queue:
-        cost,path=heapq.heappop(queue)
-        current=path[-1]
-        if current==end:return path
-        if current in visited:continue
-        visited.add(current)
+        cost,current=heapq.heappop(queue)
+        if cost!=best[current]:
+            continue
+        if current==end:
+            path=[current]
+            while current!=start:
+                current=parent[current]
+                path.append(current)
+            return path[::-1]
+        unvisited.remove(current)
         x,y,w,h=current
-        for other in areas:
-            if other in visited:continue
+        for other in unvisited:
             l,t,r,d=other
             distance=math.hypot((l+r/2)-(x+w/2),(t+d/2)-(y+h/2))
             dx,dy=gaps(current,other)
             corner=(max(x,l)>=min(x+w,l+r) and max(y,t)>=min(y+h,t+d))
-            heapq.heappush(queue,(cost+distance+20*math.hypot(dx,dy)+10000*corner,path+[other]))
+            candidate=cost+distance+20*math.hypot(dx,dy)+10000*corner
+            if candidate<best.get(other,math.inf):
+                best[other]=candidate
+                parent[other]=current
+                heapq.heappush(queue,(candidate,other))
+    return []
 
 
 @dataclass(frozen=True)
@@ -207,7 +224,6 @@ class Walk:
         self.step_aside=0
         self.warp_target=None
         self.flight=None
-        self.laugh_until=0
         self.walk_speed=0.0
         self.walk_fraction=0.0
         self.work_shift=None
@@ -323,11 +339,6 @@ class Walk:
         self.next_scan=0
         if rect is None or old[2:]!=rect[2:]:return 0
         return rect[0]-old[0]
-
-    def make_room_for_laugh(self,now):
-        if self.phase!="workspace_entry" and not self.support and not self.flight and self.pose and self.pose[0] in ("walk","still"):
-            self.laugh_until=now+1.05
-            self.animate("still",self.direction)
 
     def travel_pixels(self,speed,dt):
         # GTK positions are integral. Carry the remainder so cadence does not
@@ -511,13 +522,16 @@ class Walk:
 
     def request_peek(self,px,py,x,y,w,h):
         layout=self.app.layout
+        if len(layout)<2:return False
         area=containing(layout,perch_hip(self.support,w,h),self.support[3]) if self.support else containing(layout,x+w/2,y+h/2)
         others=[display for display in layout if display!=area]
         if not others:return False
         aimed=containing(layout,px,py)
         if aimed==area:
             aimed=containing(others,area[0]+area[2]/2,area[1]+area[3]/2)
-        self.destination=monitor_path(layout,area,aimed)[1]
+        path=monitor_path(layout,area,aimed)
+        if len(path)<2:return False
+        self.destination=path[1]
         self.manual_peek=True
         self.cursor_engaged=False
         if self.support:
@@ -585,7 +599,16 @@ class Walk:
     def approach_cursor(self,area,x,w,h,from_seat=False):
         path=monitor_path(self.app.layout,area,self.destination)
         if len(path)<2:
-            self.phase="rest";self.destination=None
+            self.destination=self.protest_source=self.peek_source=self.grip_edge=None
+            self.manual_peek=False
+            self.route.clear()
+            self.after_peek.clear()
+            if from_seat:
+                self.phase="landing"
+                self.animate("settle",self.direction)
+            else:
+                self.phase="rest"
+                self.animate("still",self.direction)
             return
         before,after,self.peek_pose,self.peek_direction=crossing(*path[:2],w,h,look=True)
         self.peek_source=area
@@ -813,7 +836,6 @@ class Walk:
     def step(self,now):
         dt=clamp(now-self.last,0,.1)
         self.last=now
-        if now<self.laugh_until and not self.support and not self.flight and self.pose[0]=="still":return
         if self.flight:
             self.advance_jump(dt)
             return

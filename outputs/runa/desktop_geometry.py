@@ -1,8 +1,13 @@
 """EWMH snapshots and desktop hit testing in GTK logical pixels."""
 import sys
+from bisect import bisect_right
+from collections import defaultdict
+from math import ceil, floor
 from pathlib import Path
 
 from gi.repository import GLib
+
+from rectangles import area as rect_area, horizontal_coverage, intersection
 
 # Ubuntu python3-xlib 0.33-2 and its six dependency, including source and licenses.
 sys.path.insert(0,str(Path(__file__).with_name("vendor")/"python-xlib.zip"))
@@ -89,8 +94,8 @@ class EwmhDesktop:
                 continue
             if event.type==X.PropertyNotify and event.atom not in self.client_properties:continue
             if event.type not in (X.PropertyNotify,X.DestroyNotify,X.ConfigureNotify,X.ReparentNotify,X.MapNotify,X.UnmapNotify):continue
-            if xid in self.owners:
-                self.cache.pop(self.owners[xid],None)
+            for owner in self.owners.get(xid, ()):
+                self.cache.pop(owner, None)
                 dirty=True
         return dirty
 
@@ -112,22 +117,32 @@ class EwmhDesktop:
             column=number//max(1,rows) if orient else number%max(1,cols)
             if len(layout)>3 and layout[3] in (1,2):column=cols-1-column
         ids=self.values(self.root,"CLIENT_LIST_STACKING",Xatom.WINDOW)
-        if not len(ids):ids=self.values(self.root,"CLIENT_LIST",Xatom.WINDOW)
-        owners={}
+        stacking=bool(len(ids))
+        if not stacking:
+            ids=self.values(self.root,"CLIENT_LIST",Xatom.WINDOW)
+        owners=defaultdict(set)
         visible=[]
         for xid in ids:
             if xid not in self.cache:self.cache[xid]=self.read_window(xid,own_pid,scale)
             parent,rect=self.cache[xid]
-            if xid in self.watched:owners[xid]=xid
-            if parent:owners[parent]=xid
+            if xid in self.watched:owners[xid].add(xid)
+            if parent:owners[parent].add(xid)
             if rect:visible.append((xid,rect))
+        if visible and not stacking:
+            # _NET_CLIENT_LIST is ordered by creation. Use the root's
+            # bottom-to-top stack when the WM omits the stacking property.
+            z_order={window.id:index for index,window in enumerate(self.root.query_tree().children)}
+            visible.sort(key=lambda item:z_order.get(self.cache[item[0]][0] or item[0],-1))
         self.owners=owners
         self.watched.intersection_update(owners)
         for xid in self.cache.keys()-set(ids):del self.cache[xid]
         return number,column,tuple(visible)
 
     def close(self):
-        self.display.close()
+        try:
+            self.display.close()
+        except error.ConnectionClosedError:
+            pass
 
 
 def brush_shelf(visible,xid,overlay,size,area):
@@ -160,18 +175,24 @@ class WindowStack:
         self.visible=()
         self.pending=None
         self.closed=False
+        self.io_failure=GLib.IO_HUP|GLib.IO_ERR|GLib.IO_NVAL
         self.watch=GLib.io_add_watch(backend.fileno(),GLib.PRIORITY_DEFAULT,
-            GLib.IO_IN|GLib.IO_HUP|GLib.IO_ERR,self.readable)
+            GLib.IO_IN|self.io_failure,self.readable)
         self.safety_timer=GLib.timeout_add_seconds(3,self.check)
         self.refresh()
 
     def readable(self,_,condition):
-        if condition & (GLib.IO_HUP|GLib.IO_ERR):
-            self.watch=None
-            self.close()
-            return False
-        if self.backend.drain():self.invalidate()
-        return True
+        try:
+            if not (condition & self.io_failure):
+                if self.backend.drain():
+                    self.invalidate()
+                return True
+        except error.ConnectionClosedError:
+            pass
+        # Returning False removes this watch. Close the other sources here.
+        self.watch=None
+        self.close()
+        return False
 
     def invalidate(self,*_):
         if not self.closed and self.pending is None:self.pending=GLib.timeout_add(25,self.apply_pending)
@@ -181,14 +202,21 @@ class WindowStack:
         return self.refresh()
 
     def refresh(self):
-        number,column,self.visible=self.backend.snapshot(self.own_pid)
+        if self.closed:
+            return False
+        try:
+            number,column,self.visible=self.backend.snapshot(self.own_pid)
+            # Replies can pull later events off the socket into Python-Xlib's queue.
+            dirty=self.backend.drain()
+        except error.ConnectionClosedError:
+            self.close()
+            return False
         old=self.desktop
         self.desktop=number,column
         if old is not None and number!=old[0]:
             order=column-old[1] or number-old[0]
             self.on_workspace(number,1 if order>0 else -1)
-        # Replies can pull later events off the socket into Python-Xlib's queue.
-        if self.backend.drain():self.invalidate()
+        if dirty:self.invalidate()
         return False
 
     def check(self):
@@ -201,6 +229,7 @@ class WindowStack:
         self.closed=True
         for source in (self.watch,self.safety_timer,self.pending):
             if source is not None:GLib.source_remove(source)
+        self.watch=self.safety_timer=self.pending=None
         self.visible=()
         self.backend.close()
 
@@ -285,28 +314,42 @@ class CursorGesture:
 def place_action(origin, width, sweep, area, allowed_x, obstacles):
     """Choose a hand and a nearby position for the whole motion, in GTK pixels."""
     x,y=origin
-    left,top,aw,ah=area
-    lo=max(left,allowed_x[0],x-width*.55)
-    hi=min(left+aw-width,allowed_x[1],x+width*.55)
+    left, _, aw, _ = area
+    lo=ceil(max(left,allowed_x[0],x-width*.55))
+    hi=floor(min(left+aw-width,allowed_x[1],x+width*.55))
     if lo>hi:
         lo=hi=x
     l,t,r,b=sweep
     preferred=1 if left+aw-(x+width/2)>=x+width/2-left else -1
+    vertical_strip=intersection(area,(left,y+t,aw,b-t))
+    # Integrate covered height once. Each position then needs just two
+    # queries into the accumulated area along the horizontal sweep.
+    edges,prefixes = (horizontal_coverage(obstacles,vertical_strip)
+                      if vertical_strip else ((left,left+aw),((0,0),(0,0))))
+    occlusion=prefixes[-1][0]>0
+
+    def blocked_through(x):
+        i=bisect_right(edges,x)-1
+        blocked,height=prefixes[i]
+        return blocked+(x-edges[i])*height
+
     best=None
     for side in (preferred,-preferred):
         near,far=(l,r) if side==1 else (width-r,width-l)
-        candidates=[x,left-near,left+aw-far,lo,hi]
-        covering=[(ox,ox+ow, min(y+b,oy+oh)-max(y+t,oy))
-                  for ox,oy,ow,oh in obstacles if oy<y+b and oy+oh>y+t]
-        for a,z,_ in covering:
-            candidates.extend((a-far,z-near))
+        # Clear area is linear between edge alignments. Check both of the
+        # integer positions around each alignment, plus the nearest origin.
+        candidates={lo,hi,max(lo,min(hi,x))}
+        for edge in edges:
+            for alignment in (edge-near,edge-far):
+                candidates.update((max(lo,min(hi,floor(alignment))),max(lo,min(hi,ceil(alignment)))))
+        swept_area=(far-near)*(b-t)
         for target in candidates:
-            target=round(max(lo,min(hi,target)))
-            a,z=target+near,target+far
-            visible=max(0,min(z,left+aw)-max(a,left))*max(0,min(y+b,top+ah)-max(y+t,top))
-            loss=max(0,(far-near)*(b-t)-visible)
-            loss+=sum(max(0,min(z,end)-max(a,start))*height for start,end,height in covering)
-            score=(loss,abs(target-x),int(side!=preferred))
+            visible=intersection((target+near,y+t,far-near,b-t),area)
+            clear=rect_area(visible)
+            if visible and occlusion:
+                start,_,length,_=visible
+                clear-=blocked_through(start+length)-blocked_through(start)
+            score=(max(0,swept_area-clear),abs(target-x),int(side!=preferred),target)
             if best is None or score<best[0]:
                 best=score,side,target
     score,side,target=best

@@ -23,9 +23,28 @@ check(a.geometry.index.getX(1)===b.geometry.index.getX(2) &&
 cards.set('search',{bay:'center',front:{},back});
 check(group.children[0]===a && a.geometry.attributes.position.getX(0)===Math.fround(corners.center[0].x),
       'reuse both meshes when moving a card to the central bay');
+const frontTexture=a.material.map,rearTexture=b.material.map,shared={};
+let frontDisposed=0,rearDisposed=0;
+frontTexture.addEventListener('dispose',()=>frontDisposed++);
+rearTexture.addEventListener('dispose',()=>rearDisposed++);
+cards.set('search',{bay:'center',front:shared,back:shared});
+check(a.material.map===frontTexture && b.material.map===frontTexture && rearDisposed===1,
+      'identical artwork needs one texture and releases the discarded map');
+const refreshed={};
+cards.set('search',{bay:'center',front:refreshed,back:refreshed});
+check(a.material.map===frontTexture && b.material.map.image===refreshed,
+      'updating both sides uploads through a single existing texture');
+const resized={width:320,height:180};
+cards.set('search',{bay:'research',front:resized,back:resized});
+const resizedTexture=a.material.map;
+let resizedDisposed=0;
+resizedTexture.addEventListener('dispose',()=>resizedDisposed++);
+check(resizedTexture!==frontTexture && b.material.map===resizedTexture && frontDisposed===1,
+      'dimension changes replace rather than mutate the GPU texture');
 cards.set('search',null);
 cards.follow(surface);
-check(!group.visible && group.children.length===0,'clearing an activity releases its faces');
+check(!group.visible && group.children.length===0 && resizedDisposed===1,
+      'clearing an activity releases both faces and the shared texture exactly once');
 cards.dispose();
 check(!group.parent,'model disposal removes all work card geometry');
 print('Verified depth-tested front/rear geometry, bay changes and disposal.');

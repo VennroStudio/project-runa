@@ -11,7 +11,6 @@ import sys
 import sqlite3
 import tempfile
 from threading import Thread, Event
-import time
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parents[1]
@@ -25,7 +24,7 @@ sys.path[:0] = [str(ROOT), str(Path.home()/'.local/share/runa-codex/mcp-runtime'
 os.environ["CODEX_HOME"] = private.name
 history=Path(private.name)/'thread_history_1.sqlite'
 with sqlite3.connect(history) as db:
-    db.execute('CREATE TABLE thread_realtime_items(thread_id TEXT,item_type TEXT,created_at_ms INTEGER,item_json TEXT)')
+    db.execute('CREATE TABLE thread_realtime_items(thread_id TEXT,item_type TEXT,rollout_ordinal INTEGER PRIMARY KEY,item_json TEXT)')
 db.close()
 import companion as c
 from mcp import ClientSession, StdioServerParameters
@@ -44,7 +43,7 @@ class TestApp(c.Companion):
     def message(self, manager, result):
         msg=json.loads(result.get_js_value().to_string())
         if msg["kind"]=="probe":
-            frames.append((time.monotonic(),self.rendered_face if hasattr(self,"rendered_face") else None,msg["data"]))
+            frames.append(msg["data"])
             return
         super().message(manager,result)
         if msg["kind"]=="ready":
@@ -65,69 +64,31 @@ async def verify():
         hello=await session.initialize()
         guide=(PLUGIN/'skills/conversation/references/conversation-defaults.md').read_text()
         assert hello.instructions==guide, 'MCP and session defaults diverged'
-        tools=(await session.list_tools()).tools
-        choices=next(t for t in tools if t.name=='set_reply_face').inputSchema['properties']['name']['enum']
-        scenarios=[line.split('|')[2].strip() for line in guide.splitlines() if line.startswith('| ')][1:]
-        assert len(set(scenarios))==14 and set(scenarios)<=set(choices)
-        async def call(name,args):
-            response=await session.call_tool(name,args)
-            data=json.loads(response.content[0].text)
-            assert data['ok'],data
-            return data
-        assert (await call('list_animations',{}))['ready']
-        for directed in (False, True, True, False):
-            if directed:
-                cues=[dict(emotion=e,at_seconds=t) for t,e in
-                      [(0,'ou'),(.4,'oops'),(1.6,'ou'),(2.,'oops')]]
-                assert (await call('express_reply',{'cues':cues}))['beats']==4
-            start=time.monotonic()
-            for i in range(100):
-                phase=i%40
-                # Directed trials use an open sound to stress suppression of AA.
-                sound=U if not directed and phase<10 else A
-                voiced=i<80 and (phase<14 or 18<=phase<22 or 24<=phase<31)
-                data=waveform(sound,40) if voiced else bytes(1280)
-                app.enqueue('audio',.23 if voiced else 0,detector.detect(data))
-                c.GLib.idle_add(app.js,'probe')
-                await asyncio.sleep(max(0,start+(i+1)*.04-time.monotonic()))
-            def interval(lo,hi):
-                return [(face,r) for stamp,face,r in frames if lo<=stamp-start<hi]
-            for t in (0,1.6):
-                rounded=interval(t+.10,t+.42)
-                assert any(f=='ou' and r['lipWeight']<.02 and r['speaking'] for f,r in rounded), (directed,t,'U missing',[(f,r.get('lipWeight')) for f,r in rounded])
-                assert any(r['lipWeight']>.4 for _,r in interval(t+.46,t+.63)), (directed,t,'late speech')
-                if directed:
-                    assert any(f=='sad' and r['gesture']=='oops' and r['lipWeight']>.4
-                               for f,r in interval(t+.9,t+1.25)),(directed,t,'Sad with speech missing')
-            assert any(not r['lipWeight'] and not r['ouWeight'] for _,r in interval(3.4,3.93)), 'mouth stuck'
-            print('PASS two U releases, voiced words and closure, directed:',directed,flush=True)
-        presets=dict(smile='relaxed',annoyed='angry',pleased='happy',closed='blink',
-                     closed_right='blinkRight',closed_left='blinkLeft')
-        assert set(scenarios)<=set((await call('list_animations',{}))['reply_faces'])
-        for choice in scenarios:
-            expected=presets.get(choice,choice)
-            await call('set_reply_face',dict(name=choice,thread_id='test'))
-            await asyncio.sleep(.25)
-            observed=(await call('list_animations',{}))['rendered_face']
-            assert observed==expected,(choice,observed)
-        await call('set_reply_face',dict(name='sad',thread_id='test'))
-        await asyncio.sleep(.4)
-        assert (await call('list_animations',{}))['rendered_face']=='sad'
-        start=time.monotonic()
-        for i in range(170):
-            if i==44:c.GLib.idle_add(app.js,'workResult','success')
-            app.enqueue('audio',0 if 52<=i<115 else .17, i%5==0)
-            c.GLib.idle_add(app.js,'probe')
-            await asyncio.sleep(.04)
-        samples=[(face,r) for stamp,face,r in frames if stamp>=start]
-        assert len(samples)>80 and all(f=='sad' for f,r in samples)
-        assert any(r['lipWeight']>.3 for f,r in samples[-15:]) and any(not r['lipWeight'] for f,r in samples)
+        names={tool.name for tool in (await session.list_tools()).tools}
+        assert names=={"schedule_voice_reminder","wait_voice_reminder","cancel_voice_reminder"}
         with sqlite3.connect(history) as db:
-            db.execute("INSERT INTO thread_realtime_items VALUES (?,?,?,?)",('test','transcript_segment',int(time.time()*1000),json.dumps(dict(role='assistant'))))
-        db.close()
-        await asyncio.sleep(.5)
-        assert (await call('list_animations',{}))['reply_face'] is None
-        print('PASS VRoid faces, Sad throughout voice, pause and success, released on message end',len(samples),flush=True)
+            db.execute("INSERT INTO thread_realtime_items VALUES (?,?,?,?)",(
+                "test","realtime_session_started",1,json.dumps({"realtime_session_id":"call"})))
+        args={"thread_id":"test","delay_seconds":30,"text":"test"}
+        response=await session.call_tool("schedule_voice_reminder",args)
+        reminder=json.loads(response.content[0].text)
+        assert reminder["ok"],reminder
+        response=await session.call_tool("cancel_voice_reminder",{"thread_id":"test","id":reminder["id"]})
+        assert json.loads(response.content[0].text)["ok"]
+
+        for n in range(2):
+            frames.clear()
+            for frequency in [U,A,None]:
+                for _ in range(15):
+                    data=waveform(frequency,40) if frequency is not None else bytes(1280)
+                    app.enqueue('audio',.23 if frequency is not None else 0,detector.detect(data))
+                    c.GLib.idle_add(app.js,'probe')
+                    await asyncio.sleep(.04)
+            assert any(r["ouWeight"]>.9 and r["speaking"] for r in frames), "U never rounded"
+            assert any(r["mouth"]>.7 and r["ouWeight"]<.1 for r in frames), "A never opened"
+            assert not frames[-1]["mouth"] and not frames[-1]["speaking"], "mouth stuck"
+            assert all("gesture" not in r and "replyFace" not in r for r in frames)
+        print("PASS voice reminders and lip sync with no reply emotion commands",flush=True)
     success=True
 
 

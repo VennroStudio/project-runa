@@ -1,6 +1,6 @@
 'use strict';
 
-// Decode GTK's two PNG faces on content changes. A delayed image must never
+// Decode GTK's PNG artwork on content changes. A delayed image must never
 // remount a card after the activity ends or overwrite a newer search result.
 function createWorkCardImages(display){
   const slots=new Map();
@@ -15,7 +15,7 @@ function createWorkCardImages(display){
     return {url,ready};
   }
   return {
-    set(key,bay,frontURL,backURL){
+    set(key,bay,frontURL,backURL=frontURL){
       const old=slots.get(key);
       if(!bay){
         slots.delete(key);
@@ -61,35 +61,55 @@ function createWorkCardMeshes(T,scene,corners){
     geometries[bay]=[geometry,reverse];
   }
   const slots=new Map();
+  function updateTexture(image,map){
+    if(map?.image===image)return map;
+    if(map && map.image.width===image.width && map.image.height===image.height){
+      map.image=image;
+      map.needsUpdate=true;
+      return map;
+    }
+    map?.dispose();
+    map=new T.CanvasTexture(image);
+    map.colorSpace=T.SRGBColorSpace;
+    return map;
+  }
   function remove(key){
-    const pair=slots.get(key);
-    if(!pair)return;
-    for(const face of pair){
+    const slot=slots.get(key);
+    if(!slot)return;
+    for(const face of slot.faces){
       face.removeFromParent();
-      face.material.map.dispose();
       face.material.dispose();
     }
+    slot.front.dispose();
+    slot.back?.dispose();
     slots.delete(key);
   }
   return {
     set(key,card){
       if(!card){remove(key);return;}
-      let pair=slots.get(key);
-      if(!pair){
-        pair=[card.front,card.back].map((image,i)=>{
-          const map=new T.CanvasTexture(image);
-          map.colorSpace=T.SRGBColorSpace;
-          const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,alphaTest:.01,toneMapped:false});
-          const face=new T.Mesh(geometries[card.bay][i],material);
+      let slot=slots.get(key);
+      if(!slot){
+        const faces=geometries[card.bay].map(geometry=>{
+          const material=new T.MeshBasicMaterial({transparent:true,depthWrite:false,alphaTest:.01,toneMapped:false});
+          const face=new T.Mesh(geometry,material);
           root.add(face);
           return face;
         });
-        slots.set(key,pair);
+        slot={faces,front:null,back:null};
+        slots.set(key,slot);
+      }
+      slot.front=updateTexture(card.front,slot.front);
+      if(card.back===card.front){
+        // The usual glass card shows the same image on both sides.
+        slot.back?.dispose();
+        slot.back=null;
+      }else{
+        slot.back=updateTexture(card.back,slot.back);
       }
       for(let i=0;i<2;i++){
-        const face=pair[i],map=face.material.map,image=i?card.back:card.front;
+        const face=slot.faces[i];
         face.geometry=geometries[card.bay][i];
-        if(map.image!==image){map.image=image;map.needsUpdate=true;}
+        face.material.map=i===1 && slot.back ? slot.back : slot.front;
       }
     },
     follow(surface){

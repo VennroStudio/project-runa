@@ -1,24 +1,22 @@
 """Follow local Codex tool lifetimes. No chat text or tool data is saved."""
 
 import ast
-import ctypes
 from collections import deque
-from datetime import datetime
 from functools import lru_cache
 import tomllib
 import json
 import os
 from pathlib import Path
 import re
-import select
 import shlex
-import struct
 import subprocess
 import sqlite3
 import threading
 import time
 import warnings
 from urllib.parse import unquote, urlsplit
+
+from work_rollouts import _CALL_TYPE, _MAX_LINE, watch_rollouts
 
 
 # GJS is shipped by the GNOME desktop. Reflect.parse builds an AST without
@@ -212,13 +210,11 @@ def _wrapped_activity(source, already_coding, default_cwd=None):
     return kinds, captions, details
 
 
-_CALL_TYPE = re.compile(rb'^\{"timestamp":"[^"]+",(?:"ordinal":\d+,)?"type":"(response_item|event_msg)","payload":\{"type":"([^"]+)"')
 _CALL_ID = re.compile(rb'"call_id":"([\w:.-]+)"')
 _CELL_OUTPUT = re.compile(rb'"output":"Script running with cell ID ([\w:.-]+)\\n')
 _ITEM = re.compile(rb'"item":\{"type":"(CommandExecution|FileChange|McpToolCall|Extension|ImageView|ImageGeneration)",'
                    rb'(?:"kind":"([\w.]+)",)?"id":"([\w:.-]+)",')
 _COMMAND = re.compile(rb'"process_id":(?:null|"[^"]*"),"command":')
-_MAX_LINE = 2_100_000
 
 
 def _completed_kind(line, match):
@@ -527,6 +523,13 @@ def _search_outcome(item):
     return None
 
 
+def _arguments(payload):
+    args = json.loads(payload.get('arguments') or '{}')
+    if not isinstance(args, dict):
+        raise ValueError('Tool arguments must be a JSON object')
+    return args
+
+
 class _TestRuns:
     """A closed Codex turn is a group boundary even when commands finish out of order."""
     def __init__(self, callback):
@@ -641,6 +644,11 @@ class _Lifetimes:
                 if original == key:
                     table.pop(alias, None)
 
+    def expire(self, now):
+        for key, (kinds, started) in list(self.active.items()):
+            if 'paint' not in kinds and now - started > 1800:
+                self.end(key)
+
     def clear(self, path=None):
         self.tests.discard(path)
         if path is None:
@@ -678,8 +686,8 @@ class _Lifetimes:
                         self.callback('search_result',*result)
                     self.clear_calls(path)
                     self.turns.pop(path,None)
-                if typ == b'turn_aborted':
-                    self.callback('work_interrupted', f'{path.stem}/{turn}', False, None)
+                    if typ == b'turn_aborted':
+                        self.callback('work_interrupted', f'{path.stem}/{turn}', False, None)
             return
         if typ in (b'function_call_output', b'custom_tool_call_output'):
             match_id = _CALL_ID.search(header)
@@ -804,13 +812,13 @@ class _Lifetimes:
         if name == 'exec' and ns == 'functions':
             kinds, caption, details = _wrapped_activity(p.get('input'), path in self.coding, _session_cwd(path))
         elif name == 'wait' and ns == 'functions':
-            args = json.loads(p.get('arguments', '{}'))
+            args = _arguments(p)
             original = self.cells.get((path, str(args.get('cell_id'))))
             if original:
                 self.waits[path, call] = original
             return
         elif name == 'exec_command' and ns == 'functions':
-            args = json.loads(p['arguments'])
+            args = _arguments(p)
             command = args.get('cmd')
             caption = _shell_caption(command, path in self.coding) if isinstance(command, str) else None
             caption=_caption_batch(caption,['sh','-c',command],args.get('workdir') or _session_cwd(path))
@@ -820,8 +828,8 @@ class _Lifetimes:
             kind = _TOOL.get(tool) or ('research' if ns == 'web' and name == 'run' else None)
             kinds = {kind} if kind else set()
             if kind == 'inspect_image':
-                args = json.loads(p.get('arguments') or '{}')
-                if isinstance(args, dict) and (detail := _side_detail(kind, args)):
+                args = _arguments(p)
+                if detail := _side_detail(kind, args):
                     details[kind] = detail
             if tool == 'apply_patch':
                 filenames = re.findall(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$', p.get('input') or '', re.M)
@@ -831,115 +839,6 @@ class _Lifetimes:
         self.begin(path, call, kinds)
         for kind, detail in details.items():
             self.callback('side_detail', f'{path.stem}/{call}/{kind}', True, detail)
-
-
-# Linux inotify only reports file paths. Subscribe once to the session date
-# directories. Idle chats cost no per-chat polling and historical contents are
-# skipped. Files held open by Codex may live in a previous day's directory.
-_EVENT = struct.Struct('iIII')
-_WATCH = 0x2 | 0x8 | 0x80 | 0x100 | 0x200 | 0x40
-_IN_DIR = 0x40000000
-
-
-def _watch(root, stop, events):
-    libc = ctypes.CDLL(None, use_errno=True)
-    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
-    if fd < 0:
-        raise OSError(ctypes.get_errno(), 'inotify_init1')
-    dirs, offsets = {}, {}
-    since = time.time()
-
-    def register(directory, initial):
-        wd = libc.inotify_add_watch(fd, os.fsencode(directory), _WATCH)
-        if wd < 0:
-            return
-        dirs[wd] = directory
-        for path in directory.iterdir():
-            if path.is_dir() and not path.is_symlink():
-                register(path, initial)
-            elif path.match('rollout-*.jsonl'):
-                if initial:
-                    offsets[path] = path.stat().st_size
-                else:
-                    read(path)
-
-    def read(path):
-        start = offsets.get(path, 0)
-        try:
-            with path.open('rb') as stream:
-                size = os.fstat(stream.fileno()).st_size
-                if size < start:
-                    events.clear(path)
-                    start = 0
-                stream.seek(start)
-                while not stop.is_set():
-                    # The leading record contains the dispatch metadata.
-                    # Seek past large base64 images and results in chunks.
-                    line = chunk = stream.readline(_MAX_LINE)
-                    tail = None
-                    while len(chunk) == _MAX_LINE and not chunk.endswith(b'\n'):
-                        previous_end = chunk[-32768:]
-                        chunk = stream.readline(_MAX_LINE)
-                        tail = (previous_end + chunk[-32768:])[-65536:]
-                    if not chunk.endswith(b'\n'):
-                        break
-                    start = stream.tell()
-                    # Forking or resuming a rehydrated chat can copy old
-                    # messages into a new file. Never animate that history.
-                    if not _CALL_TYPE.match(line[:160]):
-                        continue
-                    try:
-                        stamp = datetime.fromisoformat(line[14:line.index(b'"', 14)].decode()).timestamp()
-                        if stamp >= since:
-                            events.record(path, line, tail)
-                    except (ValueError, KeyError, TypeError, RecursionError):
-                        continue
-        except FileNotFoundError:
-            return
-        offsets[path] = start
-
-    try:
-        register(root, True)
-        if not dirs:
-            raise OSError('Missing Codex sessions directory')
-        while not stop.is_set():
-            for key, (kinds, started) in list(events.active.items()):
-                if 'paint' not in kinds and time.monotonic() - started > 1800:
-                    events.end(key)
-            if not select.select([fd], [], [], .25)[0]:
-                continue
-            buf = os.read(fd, 65536)
-            at = 0
-            changed = set()
-            while at < len(buf):
-                wd, mask, _, length = _EVENT.unpack_from(buf, at)
-                at += _EVENT.size
-                name = os.fsdecode(buf[at:at + length].split(b'\0', 1)[0])
-                at += length
-                if mask & 0x4000:  # Kernel queue overflow: catch up by offset.
-                    register(root, False)
-                    continue
-                parent = dirs.get(wd)
-                if parent is None:
-                    continue
-                if mask & 0x8000:  # IN_IGNORED
-                    dirs.pop(wd, None)
-                    continue
-                path = parent / name
-                if mask & _IN_DIR:
-                    if mask & (0x80 | 0x100) and path.is_dir():
-                        register(path, False)
-                elif path.match('rollout-*.jsonl'):
-                    if mask & (0x200 | 0x40):
-                        events.clear(path)
-                        offsets.pop(path, None)
-                    else:
-                        changed.add(path)
-            for path in changed:
-                read(path)
-    finally:
-        os.close(fd)
-        events.clear()
 
 
 def _reasoning_homes(home):
@@ -1026,7 +925,7 @@ def follow_work(stop, callback):
     events = _Lifetimes(callback)
     while not stop.is_set():
         try:
-            _watch(root, stop, events)
+            watch_rollouts(root, stop, events)
         except OSError:
             stop.wait(1)
     for listener in listeners:listener.join(2)

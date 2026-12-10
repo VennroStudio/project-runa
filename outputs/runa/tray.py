@@ -23,9 +23,10 @@ class Tray:
         self.menu.append(dance)
         for label,mode in [("Spin Dance","dance"),("Swing","dance_swing")]:
             item=Gtk.MenuItem(label=label)
-            item.connect("activate",lambda _,name=mode:app.control.move(name))
+            item.connect("activate",lambda _,name=mode:app.leisure.request(name))
             dances.append(item)
-        for title, action in [("Stop Dance or Movie Mode",app.leisure.stop),("Runa Settings…", app.show_preferences), ("Quit", app.quit)]:
+        for title, action in [("Stop Dance or Movie Mode",app.leisure.stop),
+                              ("Runa Settings…", app.show_preferences), ("Quit", app.quit)]:
             item = Gtk.MenuItem(label=title)
             item.connect("activate", lambda _, callback=action: callback())
             self.menu.append(item)

@@ -1,68 +1,57 @@
-"""Call boundaries are independent of speech, transcript, and overlapping chats."""
+"""Use Codex's call boundary index and resolve only the requested chat."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
-from queue import Queue
 import sqlite3
 import sys
 import tempfile
-import threading
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from voice_session import follow_voice_session,voice_active,reply_boundaries
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from voice_session import current_session
 
 
 class CallBoundaries(unittest.TestCase):
     def setUp(self):
-        directory=tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        home=patch.dict(os.environ, {"CODEX_HOME":directory.name})
-        home.start()
-        self.addCleanup(home.stop)
-        self.db=sqlite3.connect(Path(directory.name)/"thread_history_1.sqlite")
-        self.addCleanup(self.db.close)
-        self.db.execute("""CREATE TABLE thread_realtime_items (
-            rollout_ordinal INTEGER PRIMARY KEY,thread_id TEXT,item_type TEXT,item_json TEXT)""")
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"CODEX_HOME": directory}))
+        self.db = self.enterContext(closing(sqlite3.connect(Path(directory) / "thread_history_1.sqlite")))
+        self.db.executescript("""
+            CREATE TABLE thread_realtime_items (
+                rollout_ordinal INTEGER PRIMARY KEY,
+                thread_id TEXT,
+                item_type TEXT,
+                item_json TEXT
+            );
+            CREATE INDEX idx_boundary ON thread_realtime_items(thread_id, rollout_ordinal)
+              WHERE item_type IN ('realtime_session_started', 'realtime_session_closed');
+        """)
 
-    def record(self,thread,kind,session):
-        self.db.execute("INSERT INTO thread_realtime_items VALUES (NULL,?,?,?)",
-                        (thread,kind,json.dumps({"realtime_session_id":session})))
-        self.db.commit()
-
-    def test_reply_boundaries_include_role_and_call_closure(self):
-        self.db.execute("ALTER TABLE thread_realtime_items ADD COLUMN created_at_ms INTEGER")
-        for thread,kind,role,stamp in [('old','transcript_segment','user',10),
-                   ('one','transcript_segment','assistant',11),('one','transcript_segment','user',12),
-                   ('two','realtime_session_closed',None,13),('two','realtime_session_started',None,14)]:
-            self.db.execute("INSERT INTO thread_realtime_items VALUES (NULL,?,?,?,?)",
-                            (thread,kind,json.dumps({'role':role}),stamp))
-        self.assertEqual(list(reply_boundaries(self.db,1,5)),[('one',11,'assistant'),('one',12,'user'),('two',13,'closed')])
+    def record(self, thread, kind, session):
+        with self.db:
+            self.db.execute(
+                "INSERT INTO thread_realtime_items VALUES (NULL, ?, ?, ?)",
+                (thread, kind, json.dumps({"realtime_session_id": session})),
+            )
 
     def test_interleaved_and_superseded_sessions(self):
-        for thread,kind,session,expected in [
-            ('one','started','first',True),('one','started','second',True),
-            ('two','started','third',True),('one','closed','first',True),
-            ('two','closed','third',True),('one','closed','second',False)
-        ]:
-            self.record(thread,'realtime_session_'+kind,session)
-            self.assertEqual(voice_active(self.db),expected)
+        self.record("one", "realtime_session_started", "first")
+        self.record("one", "realtime_session_started", "second")
+        self.record("two", "realtime_session_started", "third")
+        self.record("one", "realtime_session_closed", "first")
+        self.record("two", "realtime_session_closed", "third")
+        self.assertEqual(current_session("one"), "second")
+        self.assertIsNone(current_session("two"))
+        self.record("one", "realtime_session_closed", "second")
+        self.assertIsNone(current_session("one"))
 
-    def test_observer_attaches_midcall_and_ignores_intermediate_utterances(self):
-        self.record('one','realtime_session_started','first')
-        changes=Queue()
-        stop=threading.Event()
-        thread=threading.Thread(target=follow_voice_session,args=(stop,changes.put))
-        thread.start()
-        try:
-            self.assertIs(changes.get(timeout=3),True)
-            self.record('one','realtime_transcript','first')
-            self.record('one','realtime_session_closed','first')
-            self.assertIs(changes.get(timeout=3),False)
-            self.record('one','realtime_session_started','second')
-            self.assertIs(changes.get(timeout=3),True)
-        finally:
-            stop.set()
-            thread.join(3)
-            self.assertFalse(thread.is_alive())
+    def test_never_reads_transcripts_other_chats_or_older_calls(self):
+        self.record("one", "realtime_session_started", "test")
+        with self.db:
+            self.db.executemany("INSERT INTO thread_realtime_items VALUES (NULL, ?, ?, 'invalid json')", [
+                ("one", "transcript_segment"), ("two", "realtime_session_started"),
+            ])
+        self.assertEqual(current_session("one"), "test")
+        self.assertIsNone(current_session("missing"))

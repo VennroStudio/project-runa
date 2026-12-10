@@ -1,6 +1,9 @@
 """Conservative sustained U lip shape from the existing Codex playback tap."""
 import sys
-from laughter import RUNTIME
+from pathlib import Path
+
+# Existing installations can have a private copy of NumPy.
+RUNTIME = Path.home()/".local/share/runa-codex/laugh-runtime"
 
 
 class RoundedVowel:

@@ -7,8 +7,9 @@ function createClothContact(T, vrm, bones, height, profile) {
   const worldInverse=matrix(), corrected=vec(), resting=vec();
   const hips=vec(), hipsRest=bones.hips.getWorldPosition(vec()), knee=vec(), from=vec(), to=vec();
   const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-  const panels=[], triangles=[], spheres=[], edges=[];
+  const panels=[], triangles=[], limbs=[], edges=[];
   const surfaceNodes=new Map(), seenEdges=new Set(), span=vec();
+  const outerLayer=height*.003, legClearance=height*.004;
 
   const skinMatrices=new Map(), blends=[];
   vrm.scene.traverse(mesh=>{
@@ -16,7 +17,7 @@ function createClothContact(T, vrm, bones, height, profile) {
     const g=mesh.geometry,ids=g.index?.array || Array.from({length:g.attributes.position.count},(_,i)=>i);
     const attrs=g.attributes, indices=attrs.skinIndex, weights=attrs.skinWeight;
     const vertices=new Map(), byIndex=[], palette=new Map();
-    const layer=/CLOTH_02/.test(mesh.material.name)?0:height*.003;
+    const layer=/CLOTH_02/.test(mesh.material.name)?0:outerLayer;
     for(const id of new Set(ids)){
       const bind=vec().fromBufferAttribute(attrs.position,id);
       const rest=mesh.localToWorld(bind.clone()).sub(hipsRest);
@@ -47,8 +48,8 @@ function createClothContact(T, vrm, bones, height, profile) {
       node.layer=Math.max(node.layer,layer);
       const u=Math.max(0,Math.min(1,(height*.064-rest.y)/(height*.237)));
       const cos=Math.cos(Math.atan2(rest.x/.94,rest.z));
-      const cut={frontal:smooth((cos+.35)/1.12),back:smooth((-cos-.05)/.90),
-        advance:smooth(u/.84),fold:smooth((u-.61)/.39),lapWeight:smooth(u/.50),waistWeight:smooth(u/.28)};
+      const cut={frontal:smooth((cos+.28)/.84),back:smooth((-cos-.05)/.90),
+        advance:smooth(u/.69),fold:smooth((u-.40)/.52),lapWeight:smooth(u/.50),waistWeight:smooth(u/.28)};
       const keyBlend=blendKey.join(',');
       let blend=palette.get(keyBlend);
       if(!blend){
@@ -75,56 +76,16 @@ function createClothContact(T, vrm, bones, height, profile) {
     }
   });
 
-  // The split overskirt and lace leave gaps when bent over a knee. A dark
-  // slip hangs inside the hem, stretching over both thighs during the fold.
-  let lining=null;
-  const rings=4, columns=48;
-  if(panels.length && profile.lining){
-    const geometry=new T.BufferGeometry(),indices=[];
-    geometry.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(rings*columns*3),3));
-    for(let row=1;row<rings;row++){
-      for(let i=0;i<columns;i++){
-        const a=(row-1)*columns+i,b=(row-1)*columns+(i+1)%columns;
-        indices.push(a,b,a+columns,b,b+columns,a+columns);
-      }
-    }
-    geometry.setIndex(indices);
-    const material=new T.MeshBasicMaterial({color:0x29233f,side:T.DoubleSide,transparent:true});
-    lining=new T.Mesh(geometry,material);
-    lining.name='Подкладка юбки';
-    lining.frustumCulled=false;
-    vrm.scene.add(lining);
-  }
-  const widths=[.063,.078,.084,.085],levels=[.035,.018,-.015,-.062];
-  function drapeLining(seated,kneeFront,kneeX){
-    if(!lining)return;
-    lining.visible=seated>.32;
-    if(!lining.visible)return;
-    lining.material.opacity=smooth((seated-.32)/.5);
-    const pos=lining.geometry.attributes.position;
-    for(let row=0;row<rings;row++){
-      for(let i=0;i<columns;i++){
-        const a=i/columns*Math.PI*2,f=Math.cos(a),side=Math.sin(a);
-        const lap=(1+f)*.5;
-        const radius=widths[row]*height;
-        const depth=row<2?(row===0?.052:.085)*height:kneeFront*(row===2?.64:.70);
-        const front=smooth(Math.max(0,f)/.90);
-        const x=hips.x+side*radius+kneeX*front*row/3;
-        const z=hips.z+Math.min(0,f)*height*.055+front*depth;
-        const y=hips.y+height*(levels[row]-.02*(1-lap));
-        pos.setXYZ(row*columns+i,x,y,z);
-      }
-    }
-    pos.needsUpdate=true;
-  }
-
   // Tapered thigh, knee and calf volumes follow the actual limb positions.
   for(const side of ['left','right']){
     for(const [a,b,r0,r1,count] of [['UpperLeg','LowerLeg',.051,.036,10],['LowerLeg','Foot',.034,.019,7]]){
+      const spheres=[];
       for(let i=0;i<=count;i++){
         const t=i/count;
-        spheres.push({a:bones[side+a],b:bones[side+b],t,r:height*(r0+(r1-r0)*t),p:vec()});
+        spheres.push({t,r:height*(r0+(r1-r0)*t),p:vec()});
       }
+      limbs.push({start:bones[side+a],end:bones[side+b],spheres,min:vec(),max:vec(),
+        padding:height*Math.max(r0,r1)+outerLayer+legClearance});
     }
   }
   // Grid indices use offsets from the garment, so the grids move with the hips.
@@ -144,8 +105,8 @@ function createClothContact(T, vrm, bones, height, profile) {
   const supports=[bones.hips,bones.leftLowerLeg,bones.rightLowerLeg,bones.leftFoot,bones.rightFoot,
     ...profile.chains.map(p=>p.chain[Math.min(2,p.chain.length-1)])];
   const lastSupports=supports.map(()=>vec());
-  let age=Infinity,lastSeat=-1;
-  function update(seated,dt=0){
+  let age=Infinity,lastSeat=-1,lastNearSeat=false;
+  function update(seated,dt=0,nearSeat=false){
     if(!panels.length)return;
     vrm.scene.updateMatrixWorld(true);
     worldInverse.copy(vrm.scene.matrixWorld).invert();
@@ -154,21 +115,31 @@ function createClothContact(T, vrm, bones, height, profile) {
     // garment on every frame. Recompute immediately on a posture/limb change.
     age+=dt;
     const stable=seated<.002 || seated>.998;
-    if(dt>0 && stable && Math.abs(lastSeat-seated)<.001 && age<.085 &&
+    if(dt>0 && stable && lastNearSeat===nearSeat && Math.abs(lastSeat-seated)<.001 && age<.085 &&
        supports.every((bone,i)=>from.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(worldInverse)
          .distanceToSquared(lastSupports[i])<(height*.0013)**2))return;
     supports.forEach((bone,i)=>lastSupports[i].setFromMatrixPosition(bone.matrixWorld).applyMatrix4(worldInverse));
-    age=0;lastSeat=seated;
-    let kneeFront=-Infinity,kneeX=0;
+    age=0;lastSeat=seated;lastNearSeat=nearSeat;
+    let kneeFront=-Infinity,kneeTop=-Infinity,kneeX=0;
     for(const side of ['left','right']){
       knee.setFromMatrixPosition(bones[side+'LowerLeg'].matrixWorld).applyMatrix4(worldInverse);
       kneeFront=Math.max(kneeFront,knee.z-hips.z);
+      kneeTop=Math.max(kneeTop,knee.y-hips.y);
       kneeX+=(knee.x-hips.x)*.5;
     }
-    drapeLining(seated,kneeFront,kneeX);
-    for(const ball of spheres){
-      from.setFromMatrixPosition(ball.a.matrixWorld);to.setFromMatrixPosition(ball.b.matrixWorld);
-      ball.p.copy(from).lerp(to,ball.t).applyMatrix4(worldInverse);
+    // The thighs rise during the preparatory crouch, before the seated
+    // blend begins. Follow the actual knees in both directions.
+    const reach=smooth((kneeFront/height-.039)/.108);
+    const lift=smooth((kneeTop/height+.205)/.15);
+    const lapBlend=nearSeat?Math.max(seated,reach*lift):seated;
+    // A conservative box around each limb avoids testing every sphere for
+    // skirt points nowhere near that thigh or calf.
+    for(const {start,end,spheres,min,max,padding} of limbs){
+      from.setFromMatrixPosition(start.matrixWorld).applyMatrix4(worldInverse);
+      to.setFromMatrixPosition(end.matrixWorld).applyMatrix4(worldInverse);
+      min.copy(from).min(to).addScalar(-padding);
+      max.copy(from).max(to).addScalar(padding);
+      for(const ball of spheres)ball.p.copy(from).lerp(to,ball.t);
     }
     for(const {bone,inverse,value} of skinMatrices.values()){
       value.multiplyMatrices(worldInverse,bone.matrixWorld).multiply(inverse);
@@ -184,31 +155,32 @@ function createClothContact(T, vrm, bones, height, profile) {
     for(const {vertices,layer} of panels){
       for(const {bind,rest,p,blend,cut} of vertices.values()){
         p.copy(bind).applyMatrix4(blend.skin);
-        if(seated>.00001){
+        if(lapBlend>.00001){
           const {advance,frontal,fold,back,lapWeight,waistWeight}=cut;
           // Travel over the lap to the kneecap, then fall below its front edge.
-          resting.x=hips.x+rest.x*(1-advance*.12)-height*.027*advance*frontal;
-          const lip=kneeFront+height*.046+layer;
+          resting.x=hips.x+rest.x*(1-advance*.08)+kneeX*advance*frontal;
+          const lip=kneeFront+height*(.046+.027*fold)+layer;
           resting.z=hips.z+rest.z+(lip-rest.z)*advance*frontal;
           const hem=Math.min(0,rest.y+height*.18);
-          const lap=height*(.046-.17*fold)+hem+layer;
+          const lap=(kneeTop+height*.054)*advance+height*.04*(1-advance)-height*.212*fold+hem+layer;
           resting.y=hips.y+rest.y+(lap-rest.y)*frontal*lapWeight;
           // Behind the hips the seat supports the fabric at the sitting plane.
           resting.y+=back*Math.max(0,hips.y-height*.095-resting.y);
           resting.z+=(hips.z-height*.080-resting.z)*back*advance*.76;
-          p.lerp(resting,seated*waistWeight);
+          p.lerp(resting,lapBlend*waistWeight);
         }
       }
     }
     // Relax stretched seams before re-projecting onto the legs. Anchor the
     // waist, and allow more travel toward the free hem.
-    for(let pass=0;pass<(seated>.005?6:1);pass++){
-      if(seated>.005){
+    for(let pass=0;pass<(lapBlend>.005?6:1);pass++){
+      if(lapBlend>.005){
         for(const {a,b,length} of edges){
           span.subVectors(b.p,a.p);
           const d=span.length(),w=a.mobility+b.mobility;
-          if(d<=length*1.12 || w===0)continue;
-          span.multiplyScalar(seated*.82*(d-length*1.12)/(w*d));
+          const limit=length*1.24;
+          if(d<=limit || w===0)continue;
+          span.multiplyScalar(lapBlend*.65*(d-limit)/(w*d));
           a.p.addScaledVector(span,a.mobility);
           b.p.addScaledVector(span,-b.mobility);
         }
@@ -216,17 +188,21 @@ function createClothContact(T, vrm, bones, height, profile) {
       for(const {p,layer} of surfaceNodes.values()){
         // Keep the apron above the thighs; near its falling hem it goes
         // around the front of the knee instead of snapping back onto the lap.
-        for(const {p:s,r} of spheres){
-          const dx=p.x-s.x,dy=p.y-s.y,dz=p.z-s.z;
-          const radius=r+layer+height*.004;
-          if(Math.abs(dx)>=radius || Math.abs(dy)>=radius || Math.abs(dz)>=radius)continue;
-          const d2=dx*dx+dy*dy+dz*dz;
-          if(d2>=radius*radius)continue;
-          if(seated>.5 && p.z>hips.z+.055*height && dy>=0 && dz<radius*.65){
-            p.y=s.y+Math.sqrt(Math.max(0,radius*radius-dx*dx-dz*dz));
-          }else{
-            const push=radius/Math.max(.0001,Math.sqrt(d2))-1;
-            p.x+=dx*push;p.y+=dy*push;p.z+=dz*push;
+        const clearance=layer+legClearance;
+        for(const {min,max,spheres} of limbs){
+          if(p.x<min.x || p.x>max.x || p.y<min.y || p.y>max.y || p.z<min.z || p.z>max.z)continue;
+          for(const {p:s,r} of spheres){
+            const dx=p.x-s.x,dy=p.y-s.y,dz=p.z-s.z;
+            const radius=r+clearance;
+            if(Math.abs(dx)>=radius || Math.abs(dy)>=radius || Math.abs(dz)>=radius)continue;
+            const d2=dx*dx+dy*dy+dz*dz;
+            if(d2>=radius*radius)continue;
+            if(lapBlend>.15 && p.z>hips.z+.055*height && dy>=0 && dz<radius*.65){
+              p.y=s.y+Math.sqrt(Math.max(0,radius*radius-dx*dx-dz*dz));
+            }else{
+              const push=radius/Math.max(.0001,Math.sqrt(d2))-1;
+              p.x+=dx*push;p.y+=dy*push;p.z+=dz*push;
+            }
           }
         }
       }

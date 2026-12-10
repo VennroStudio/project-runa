@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from playful_exit import PlayfulExit
 from roaming import Walk
 from work_events import _wrapped_activity, _Lifetimes, _MAX_LINE
 from work_scenes import WorkScenes
@@ -125,30 +124,3 @@ class ScreenClearance(unittest.TestCase):
         self.assertEqual(walk.home(app.layout[0],220,320)[0],2698)
         walk.fit_workstation(None,())
         self.assertEqual(walk.home(app.layout[0],220,320)[0],2780)
-
-
-class Escape(unittest.TestCase):
-    def run_escape(self, position, area, direction):
-        app = Mock(layout=[area],floor_target=None,workspace_entry=None,avatar_size=(220,320))
-        app.leisure.busy = False
-        app.walk.flight = app.walk.support = app.walk.warp_target = None
-        app.walk.pose = ("still",1)
-        pos = [position, area[1]+area[3]-320]
-        app.window.get_position.side_effect=lambda: tuple(pos)
-        app.window.move.side_effect=lambda x,y: pos.__setitem__(slice(None),[x,y])
-        gesture = PlayfulExit(app)
-        self.assertTrue(gesture.start(0)["ok"])
-        for i in range(600):
-            if not gesture.advance(i / 60):
-                break
-        self.assertIsNone(gesture.phase)
-        self.assertLessEqual(abs(pos[0] - position),2)
-        offsets=[c.args[1] for c in app.js.call_args_list if c.args[0]=="playfulOffset"]
-        self.assertIn(100*direction,offsets)
-        self.assertEqual(offsets[-1],0)
-        self.assertIn(("peek",-direction),[c.args for c in app.walk.animate.call_args_list])
-        self.assertEqual([c.args for c in app.activities.suspend.call_args_list],[(True,),(False,)])
-
-    def test_returns_to_same_place_on_either_display(self):
-        self.run_escape(-1450,(-1920,0,1920,1080),-1)
-        self.run_escape(1450,(0,0,1920,1080),1)

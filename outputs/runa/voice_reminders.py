@@ -1,5 +1,6 @@
 """One-shot timers owned by Runa and collected by the plugin during the same call."""
 from contextlib import closing
+import math
 from pathlib import Path
 import sqlite3
 import time
@@ -17,7 +18,7 @@ class VoiceReminders:
                 (id TEXT PRIMARY KEY, thread TEXT, session TEXT, due REAL, text TEXT)""")
 
     def connect(self):
-        return sqlite3.connect(self.path,timeout=2)
+        return sqlite3.connect(self.path, timeout=.5)
 
     def schedule(self, thread, seconds, text):
         if not isinstance(thread,str) or not thread or type(seconds) is not int or seconds < 1:
@@ -28,7 +29,12 @@ class VoiceReminders:
         if not session:
             raise ValueError("В этом чате сейчас нет активного голосового сеанса.")
         ident = uuid.uuid4().hex[:12]
-        due = time.time() + seconds
+        try:
+            due = time.time() + seconds
+        except OverflowError as error:
+            raise ValueError("Слишком большая задержка напоминания.") from error
+        if not math.isfinite(due):
+            raise ValueError("Слишком большая задержка напоминания.")
         with closing(self.connect()) as db, db:
             db.execute("DELETE FROM reminders WHERE thread=? AND session IS NOT ?", (thread,session))
             db.execute("INSERT INTO reminders VALUES (?,?,?,?,?)",(ident,thread,session,due,text.strip()))
@@ -41,14 +47,25 @@ class VoiceReminders:
 
     def collect(self, thread, ident):
         """Return a due reminder to its waiting voice turn exactly once."""
-        session = current_session(thread)
-        with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM reminders WHERE thread=? AND session IS NOT ?", (thread,session))
-            row = db.execute("DELETE FROM reminders WHERE thread=? AND id=? AND session=? AND due<=? RETURNING text",
-                             (thread,ident,session,time.time())).fetchone()
-            if row:
-                return {"ok":True,"state":"due","text":row[0]}
-            pending = db.execute("SELECT due FROM reminders WHERE thread=? AND id=?", (thread,ident)).fetchone()
-        if pending:
-            return {"ok":True,"state":"waiting","due":pending[0]}
-        return {"ok":True,"state":"inactive"}
+        inactive = {"ok": True, "state": "inactive"}
+        with closing(self.connect()) as db:
+            pending = db.execute(
+                "SELECT session, due FROM reminders WHERE id = ? AND thread = ?", (ident, thread)
+            ).fetchone()
+            if pending is None:
+                return inactive
+            session, due = pending
+            if session != current_session(thread):
+                with db:
+                    db.execute("DELETE FROM reminders WHERE id = ? AND thread = ? AND session = ?",
+                               (ident, thread, session))
+                return inactive
+            now = time.time()
+            if due > now:
+                return {"ok": True, "state": "waiting", "due": due}
+            with db:
+                row = db.execute(
+                    "DELETE FROM reminders WHERE id = ? AND thread = ? AND session = ? AND due <= ? RETURNING text",
+                    (ident, thread, session, now),
+                ).fetchone()
+            return {"ok": True, "state": "due", "text": row[0]} if row else inactive

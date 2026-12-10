@@ -496,7 +496,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
   const portalEntry=new T.Vector3(.213,.018,.105);
   const anchor=vec(),source=vec(),destination=vec(),temp=vec();
   const gaze=vec(),press=vec();
-  let requested=null,active=null,time=0,clock=0,workingTime=0,ideaTime=0;
+  let requested=null,active=null,time=0,clock=0,workingTime=0;
   let heldFinish=null,releaseTime=0;
   let typingGlance=0,typingPause=0,usedPortal=false,sparkTime=0;
   const deskAnchor=vec();
@@ -775,15 +775,13 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     vrm.scene.worldToLocal(bones.head.getWorldPosition(destination));
     destination.sub(anchor).multiplyScalar(1/height);
     const hand=frame.right;
-    const point=ramp(ideaTime,.06,.52);
     hand.weight=lift;hand.pad=1;hand.curl=.59;hand.point=.96;
-    intentOffset.set(-.040-.095*point*scale,-.051+.095*point*scale,.075+.015*point*scale).multiplyScalar(height);
-    intentFacing.set(.29-.28*point,.92,-.25+.29*point).normalize();
+    intentOffset.set(-.040,-.051,.075).multiplyScalar(height);
+    intentFacing.set(.29,.92,-.25).normalize();
     intentThumb.set(.80,-.26,-.37).normalize();
     frame.left.weight=0;
-    const glance=Math.sin(workingTime*.68)*.045*(1-point);
-    frame.look.copy(destination).add(temp.set(-.17*(1-point)+glance,.115*(1-point)+.012*Math.sin(workingTime*.93),.27));
-    frame.surprise=ramp(ideaTime,.08,.32)*(1-ramp(ideaTime,.67,1.03));
+    const glance=Math.sin(workingTime*.68)*.045;
+    frame.look.copy(destination).add(temp.set(-.17+glance,.115+.012*Math.sin(workingTime*.93),.27));
   }
   function computer(){
     // Each hand gets a reach, a readable hold and a full return before the next cue.
@@ -822,7 +820,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     brushSlip?.reset();
     savePage();
     if(root.parent)root.removeFromParent();
-    anchored=false;active=null;time=0;workingTime=0;ideaTime=0;heldFinish=null;releaseTime=0;typingGlance=0;typingPause=0;usedPortal=false;sparkTime=0;
+    anchored=false;active=null;time=0;workingTime=0;heldFinish=null;releaseTime=0;typingGlance=0;typingPause=0;usedPortal=false;sparkTime=0;
   }
   return {
     paintShelf(value){brushSlip?.setShelf(value);},
@@ -862,11 +860,6 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
           const spent=Math.min(dt,releaseTime);
           releaseTime-=spent;dt-=spent;
         }
-        // The realization bridges a completed thought and the next activity.
-        if(active==='think' && active!==requested && (ideaTime>0 || time>=.45)){
-          const hold=Math.min(dt,Math.max(0,1.12-ideaTime));
-          ideaTime+=dt;dt-=hold;
-        }
         // A stop can arrive with the index overhead. Give the arm the same
         // time to settle as a return in the pointing loop (about 0.85 s).
         const stowRate=active==='computer'?.55:active==='code'?2.4:active==='think'?1.20:1.35;
@@ -890,7 +883,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       if(!active)return null;
       const end=duration[active];
       const currentRequest=matchesRequest();
-      if(currentRequest){time=Math.min(end,time+dt);ideaTime=0;}
+      if(currentRequest)time=Math.min(end,time+dt);
       frame.kind=active;frame.operating=time>=end-.00001 && currentRequest && !brushSlip?.busy;
       frame.scanX=0;
       const observing=active==='code' && frame.operating && !finish && task && task.kind!=='type';
@@ -908,7 +901,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       frame.weight=ramp(time,0,active==='computer'?.47:.19);
       book.visible=lens.visible=board.visible=readout.visible=departingSpark.visible=portal.visible=canvas.visible=brush.visible=flash.visible=photo.visible=false;
       frame.left=leftHand;frame.right=rightHand;
-      frame.surprise=0;frame.brushAttention=0;frame.screen=0;
+      frame.brushAttention=0;frame.screen=0;
       frame.left.snap=frame.right.snap=0;
       frame.left.indexPad=frame.right.indexPad=frame.left.fist=frame.right.fist=0;
       frame.left.point=frame.right.point=frame.left.tap=frame.right.tap=0;

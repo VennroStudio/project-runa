@@ -6,7 +6,6 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from companion import Companion
-from playful_exit import PlayfulExit
 from roaming import Walk
 
 
@@ -14,7 +13,6 @@ class Landing(unittest.TestCase):
     def settle(self, delta):
         target = (49, 1504, 308, 416)
         app = Mock()
-        app.playful_exit = PlayfulExit(app)
         app.floor_target = target
         app.floor_retry = 0.15
         app.floor_deadline = 0.30

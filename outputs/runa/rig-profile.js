@@ -107,8 +107,7 @@ function createRigProfile(T,vrm,bones,bounds) {
   const garmentMeshes=new Set([...layers].filter(([,used])=>[...used].some(b=>panelBones.has(b))).map(([mesh])=>mesh));
   seatCloud.sort((a,b)=>a-b);
   const seatDepth=seatCloud.length?Math.min(thigh*.32,Math.max(thigh*.13,seatCloud[Math.floor(seatCloud.length*.85)])):thigh*.24;
-  return {chains,panelBones,garmentMeshes,samples,seatDepth,kind:chains.length?'panels':rigidHem?'rigid':'legs',
-    lining:garmentMeshes.size>1 && chains.some(p=>p.section==='Front')};
+  return {chains,panelBones,garmentMeshes,samples,seatDepth,kind:chains.length?'panels':rigidHem?'rigid':'legs'};
 }
 
 function createAvatarBounds(T,profile,bones,camera,canvas,send){
