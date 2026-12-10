@@ -62,7 +62,13 @@ async def verify():
     server=StdioServerParameters(command='/usr/bin/python3',args=[str(PLUGIN/'server.py')],
         env={**os.environ,'XDG_CONFIG_HOME':private.name})
     async with stdio_client(server) as (read,write), ClientSession(read,write) as session:
-        await session.initialize()
+        hello=await session.initialize()
+        guide=(PLUGIN/'skills/conversation/references/conversation-defaults.md').read_text()
+        assert hello.instructions==guide, 'MCP and session defaults diverged'
+        tools=(await session.list_tools()).tools
+        choices=next(t for t in tools if t.name=='set_reply_face').inputSchema['properties']['name']['enum']
+        scenarios=[line.split('|')[2].strip() for line in guide.splitlines() if line.startswith('| ')][1:]
+        assert len(set(scenarios))==14 and set(scenarios)<=set(choices)
         async def call(name,args):
             response=await session.call_tool(name,args)
             data=json.loads(response.content[0].text)
@@ -95,9 +101,11 @@ async def verify():
                                for f,r in interval(t+.9,t+1.25)),(directed,t,'Sad with speech missing')
             assert any(not r['lipWeight'] and not r['ouWeight'] for _,r in interval(3.4,3.93)), 'mouth stuck'
             print('PASS two U releases, voiced words and closure, directed:',directed,flush=True)
-        for choice,expected in [('oh','oh'),('closed','blink'),('closed_right','blinkRight'),
-                                ('closed_left','blinkLeft'),('smiling','relaxed'),('angry','angry'),
-                                ('happy','happy'),('surprised','surprised'),('neutral','neutral')]:
+        presets=dict(smile='relaxed',annoyed='angry',pleased='happy',closed='blink',
+                     closed_right='blinkRight',closed_left='blinkLeft')
+        assert set(scenarios)<=set((await call('list_animations',{}))['reply_faces'])
+        for choice in scenarios:
+            expected=presets.get(choice,choice)
             await call('set_reply_face',dict(name=choice,thread_id='test'))
             await asyncio.sleep(.25)
             observed=(await call('list_animations',{}))['rendered_face']
