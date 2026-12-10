@@ -800,10 +800,11 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     for(const s of [-1,1]){
       const h=s>0?frame.left:frame.right;
       const extension=(s>0)===leftTurn?reach:0;
-      h.weight=1;
+      // At zero influence the ordinary standing rig supplies the entire arm.
+      h.weight=extension;
       h.pad=0;
-      h.wrist.set(s*(.126+.037*extension),-.039+.093*extension,.108+.209*extension);
-      h.facing.set(s*(.035+.16*extension),.98-.87*extension,.13+.84*extension).normalize();
+      h.wrist.set(s*.185,.132,.102);
+      h.facing.set(s*.06,.987,.15).normalize();
       h.thumb.set(-s*.89,.13,.16).normalize();
       h.curl=.83;
       h.point=1;

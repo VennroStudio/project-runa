@@ -148,13 +148,13 @@ print('Verified seated and standing work finishes with either portal orientation
     if(!frame?.operating)continue;
     const {left,right,look}=frame;
     check(left.point===1 && right.point===1,'both index fingers stay extended');
-    const leftOut=left.wrist.z>.32, rightOut=right.wrist.z>.32;
+    const leftOut=left.weight>.01, rightOut=right.weight>.01;
     check(!(leftOut && rightOut),'one hand returns before the other points');
     const state=leftOut?'left':rightOut?'right':'center';
     if(states.at(-1)!==state)states.push(state);
-    if(leftOut)check(look.x>0 && right.facing.y>.98,'looks left; right index points up');
-    if(rightOut)check(look.x<0 && left.facing.y>.98,'looks right; left index points up');
-    if(Math.abs(look.x)<1e-6)check(left.facing.y>.98 && right.facing.y>.98,'neutral fingers point up');
+    if(leftOut)check(look.x>0 && left.facing.y>.98 && right.weight===0,'left index up, right arm at rest');
+    if(rightOut)check(look.x<0 && right.facing.y>.98 && left.weight===0,'right index up, left arm at rest');
+    if(Math.abs(look.x)<1e-6)check(left.weight<1e-4 && right.weight<1e-4,'both arms return to their standing pose');
   }
   check(states.slice(0,9).join(',')==='center,left,center,right,center,left,center,right,center','left-first sequence repeats smoothly');
   conductor.dispose();

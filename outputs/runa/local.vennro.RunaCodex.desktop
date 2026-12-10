@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Project Runa
+Comment=Animated desktop companion for Codex
+Exec=/usr/bin/systemctl --user start runa-desktop.service
+Icon=face-smile
+Terminal=false
+Categories=Utility;
+StartupNotify=false
