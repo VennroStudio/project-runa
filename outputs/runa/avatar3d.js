@@ -75,8 +75,36 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
   // Release O back to the live voice level without doubling the mouth.
   set('oh',vowel);
-  const freeMouth=name==='surprised'||name==='happy'?1-strength:1-vowel;
+  const openFace=name==='surprised'||name==='happy';
+  const freeMouth=openFace?1-.50*strength:1-vowel;
   set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
+}
+
+// VRoid supplies the mouth part of each full-face pose separately. During
+// speech, release that part only so the eyes and brows never pulse with audio.
+function createSpeechMouth(face){
+  const parts=[];
+  for(const suffix of ['Joy','Surprised','Sorrow']){
+    const preset={Joy:'happy',Surprised:'surprised',Sorrow:'sad'}[suffix];
+    for(const bind of face?.getExpression(preset)?.binds||[]){
+      for(const mesh of bind.primitives||[]){
+        const keys=mesh.morphTargetDictionary;
+        const mouth=keys?.['Fcl_MTH_'+suffix];
+        if(mouth==null || keys['Fcl_ALL_'+suffix]!==bind.index)continue;
+        parts.push({values:mesh.morphTargetInfluences,full:bind.index,mouth});
+      }
+    }
+  }
+  const aa=face?.getExpression('aa')?.binds?.find(b=>b.primitives?.length);
+  return state=>{
+    const voice=state.articulation||0;
+    const level=state.mouth||0;
+    for(const {values,full,mouth} of parts){
+      // Preserve the authored curve on vowels and close it on consonants.
+      values[mouth]=-values[full]*voice*(.93-.43*level);
+    }
+    state.lipWeight=aa?.primitives[0].morphTargetInfluences[aa.index]||0;
+  };
 }
 
 async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getElementById('avatar3d'), send=notify) {
@@ -101,6 +129,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
   const gltf = await loader.parseAsync(bytes, '');
   const vrm = gltf.userData.vrm;
   if(!vrm?.humanoid || vrm.meta.metaVersion!=='1')throw Error('A VRM 1.0 humanoid model is required');
+  const applySpeechMouth=createSpeechMouth(vrm.expressionManager);
   let renderer,props,movie,workCards,disposed=false;
   function dispose(){
     if(disposed)return;
@@ -510,6 +539,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     if(walk)gait.plant();
     movie?.update(movieWeight,movieAge,movieSide);
     vrm.update(dt);
+    applySpeechMouth(state);
     drape(seated,dt);
     cloth.update(seated,dt);
     if(!danceFrame && reclined<.01 && movieWeight<.001)arms.contact(cloth,seated,brace,plane,resting);

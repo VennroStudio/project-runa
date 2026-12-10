@@ -88,10 +88,16 @@ async function init() {
     const blend=1-Math.exp(-dt*12);
     state.x+=(targetX-state.x)*blend;
     state.y+=(targetY-state.y)*blend;
-    const level=Math.min(1,volume*gain)*Math.max(0,1-(now-heard)/150);
-    state.mouth=level>.015 ? level : 0;
-    if(state.mouth>0)lastVoice=now;
+    const level=Math.min(1,volume*gain)*Math.max(0,1-Math.max(0,now-heard)/150);
+    // The playback tap is quiet. Expand audible syllables without amplifying
+    // the speakers or extending speech detection into the release envelope.
+    if(level>.015)lastVoice=now;
+    const target=level>.015?1-Math.exp(-10*(level-.01)):0;
+    const rate=target>state.mouth?48:19;
+    state.mouth+=(target-state.mouth)*(1-Math.exp(-rate*dt));
+    if(state.mouth<.005)state.mouth=0;
     state.speaking=now-lastVoice<380;
+    state.articulation=Math.min(1,(now-lastVoice<170?1:Math.max(0,(380-now+lastVoice)/210)));
     state.searching=searching;
     state.thoughtOverlay=thoughtSince===null || state.speaking?0:(now-thoughtSince)/1000;
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);

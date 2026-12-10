@@ -61,6 +61,14 @@ async function checkDesk(seated,side){
     if(kind==='scan')check(Math.abs(frame.scanX)>.005,'scan across results');
   }
   api.chatGestures(false);
+  for(let i=0;i<5;i++)step(.055/1.55);
+  check(state.mouth>.32 && state.mouth<.5,'quiet speech visibly opens lips');
+  for(let i=0;i<5;i++)step(.18/1.55);
+  check(state.mouth>.76 && state.mouth<.95,'loud vowel retains headroom');
+  step(0);
+  check(state.mouth>.2 && state.mouth<.5,'brief release between syllables');
+  for(let i=0;i<12;i++)step(0);
+  check(!state.speaking && !state.mouth && !state.articulation,'silence releases all mouth controls');
   for(let i=0;i<30;i++)step(.40);
   check(state.mouth>0 && state.attention<.01,'muted gestures retain lip sync');
 }

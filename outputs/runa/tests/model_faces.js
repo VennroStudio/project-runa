@@ -1,6 +1,6 @@
 // Exercise the same preset selection as the live renderer, including its first frame.
 const read=path=>new TextDecoder().decode(imports.gi.GLib.file_get_contents(path)[1]);
-const applyFace=Function(read('outputs/runa/avatar3d.js')+';return applyModelFace;')();
+const [applyFace,createMouth]=Function(read('outputs/runa/avatar3d.js')+';return [applyModelFace,createSpeechMouth];')();
 const values={};
 const face={
   getExpression:()=>true,
@@ -21,4 +21,23 @@ for(const side of ['left','right']){
   applyFace(face,{gesture:'wink_'+side,expressionWeight:1,wink:1,blink:1});
   check(!values.blink && values.blinkLeft===Number(side==='left') && values.blinkRight===Number(side==='right'),'isolated wink');
 }
+for(const [gesture,preset,suffix] of [['pleased','happy','Joy'],['surprised','surprised','Surprised'],['sad','sad','Sorrow']]){
+  const weights=[1,0,0];
+  const mesh={morphTargetDictionary:{['Fcl_ALL_'+suffix]:0,['Fcl_MTH_'+suffix]:1},morphTargetInfluences:weights};
+  const mouth=createMouth({getExpression:key=>[preset,'aa'].includes(key)
+    ? {binds:[{index:key==='aa'?2:0,primitives:[mesh]}]}:null});
+  let previous=-1;
+  for(const level of [0,.1,.45,.85]){
+    const state={gesture,expressionWeight:1,mouth:level,articulation:1};
+    applyFace(face,state);
+    weights[2]=values.aa;
+    mouth(state);
+    check(values[preset]===1 && state.lipWeight>previous,'syllables retain '+preset);
+    check(weights[1]<0 && weights[1]>=-1,'authored mouth is released only during speech');
+    previous=state.lipWeight;
+  }
+  mouth({articulation:0,mouth:0});
+  check(weights[1]===0,'restored full expression');
+}
+createMouth(null)({});
 print('Native expressions, O during voice and independent winks passed.');
