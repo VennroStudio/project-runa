@@ -237,22 +237,28 @@ class Constraints(unittest.TestCase):
         self.assertLessEqual(abs(desk.window.pos[0]-home_x),1)
         self.assertEqual(desk.window.pos[1],home_y)
 
-    def test_typing_allows_a_new_monitor_request_from_rest(self):
+    def test_portable_work_allows_a_new_monitor_request_from_rest(self):
+        for activity in ('code','research','inspect_image','paint','think'):
+            with self.subTest(activity=activity):
+                self.check_work_crossing(activity)
+
+    def check_work_crossing(self,activity):
         desk=Desktop()
         walk=desk.walk
         walk.cursor_area=LEFT
-        walk.set_work('code')
+        walk.set_work(activity)
         desk.frames(3)
         desk.frames(450,(1500,800))
         self.assertGreaterEqual(desk.window.pos[0],RIGHT[0])
         self.assertEqual(desk.travel_count('vault'),1)
+        self.assertEqual(walk.work_kind,activity)
 
     def test_work_adjust_stops_at_permitted_position(self):
         desk=Desktop(constrain=lambda x,y:(min(250,x),y))
         desk.walk.set_work('research')
         desk.walk.work_shift=258
         desk.frames(120)
-        self.assertEqual((desk.walk.phase,desk.walk.work_shift,desk.window.pos),('work_rest',None,(250,1504)))
+        self.assertEqual((desk.walk.phase,desk.walk.work_shift,desk.window.pos),('rest',None,(250,1504)))
 
     def test_slide_settles_and_follows_subsequent_moves_of_the_same_ledge(self):
         desk=Desktop(pos=(220,485),constrain=lambda x,y:(min(250,x),y))

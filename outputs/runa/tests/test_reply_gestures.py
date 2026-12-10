@@ -72,7 +72,13 @@ class ReplyGestureTests(unittest.TestCase):
 
     def test_invalid_reply_preserves_previous(self):
         self.arm()
-        for bad in ([], self.cues[::-1], [{'emotion':'oops','at_seconds':0}], [{'emotion':'sad','at_seconds':float('nan')}], [{'emotion':'sad','at_seconds':True}]):
+        for bad in ([], self.cues[::-1], [{'emotion':'unknown_emotion','at_seconds':0}], [{'emotion':'sad','at_seconds':float('nan')}], [{'emotion':'sad','at_seconds':True}]):
             with self.assertRaises(ValueError): self.ctrl.command({'op':'reply','cues':bad})
         self.heard(101)
         self.assertEqual(self.shown(),['surprised'])
+
+    def test_discovery_and_own_mistake_are_different_gestures(self):
+        self.cues[1]['emotion']='oops'
+        self.assertTrue(self.arm()['ok'])
+        self.heard(101); self.heard(102.1)
+        self.assertEqual(self.shown(),['surprised','oops'])

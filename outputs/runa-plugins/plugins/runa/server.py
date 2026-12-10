@@ -40,18 +40,18 @@ def main():
     from pydantic import BaseModel, Field
 
     class EmotionalBeat(BaseModel):
-        emotion: Literal["agree","pleased","amused","annoyed","sad","surprised","relaxed"]
+        emotion: Literal["agree","pleased","amused","annoyed","sad","surprised","oops","startled","relaxed"]
         at_seconds: float = Field(ge=0, le=15, description="Approximate seconds from the first audible sound of this reply")
     defaults=Path(__file__).resolve().parent/"skills/conversation/references/conversation-defaults.md"
     server=FastMCP("Runa",instructions=defaults.read_text(encoding="utf-8"))
 
     @server.tool()
     def list_animations() -> dict:
-        """List installed gestures, contextual desktop movements and current avatar state."""
+        """List gestures, movements and current pose. looking_up_from_code reports the rendered attention pose while the terminal stays visible."""
         return call_avatar("list")
 
     @server.tool()
-    def play_expression(name:Literal["agree","pleased","amused","annoyed","sad","surprised","relaxed","glance","hair"],
+    def play_expression(name:Literal["agree","pleased","amused","annoyed","sad","surprised","oops","startled","relaxed","glance","hair"],
                         timing:Literal["now","next_voice"]="now") -> dict:
         """Start a Runa gesture now, or arm it for the next audible Codex phrase (12 second expiry)."""
         return call_avatar("gesture",name=name,timing=timing)
@@ -59,7 +59,9 @@ def main():
     @server.tool()
     def express_reply(cues:list[EmotionalBeat], thread_id:str|None=None) -> dict:
         """Before speaking, direct 1–3 emotional beats for one reply in increasing time order.
+        This controls motion only. Pair amused with a brief voiced laugh in the reply, pleased with a silent smile.
         Choose them from your intent. Use 0 for its opening, or delay the first beat for a neutral opening.
+        Use surprised for curious discovery, oops for sheepish mistakes, startled only for fright.
         Supply the current chat ID when available. New direction replaces any previous unplayed beats."""
         return call_avatar("reply",cues=[cue.model_dump() for cue in cues],
                            thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))

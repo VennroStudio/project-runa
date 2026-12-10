@@ -201,7 +201,10 @@ def _wrapped_activity(source, already_coding, default_cwd=None):
                 details['research'] = {'query': command[:120]}
             if name == 'apply_patch':
                 captions.extend(_file_actions('Editing',command or []) or ['Editing code'])
-        elif name == 'exec_command' and isinstance(command, str):
+        elif name == 'exec_command':
+            if not isinstance(command, str):
+                kinds.add('code')
+                continue
             action = _shell_caption(command, already_coding)
             if action:
                 kinds.add('code')
@@ -347,7 +350,7 @@ def _project_name(cwd):
 
 
 def _scoped_caption(caption,cwd):
-    if caption in ('Searching code','Reviewing changes','Building project','Running tests'):
+    if caption in ('Searching code','Reviewing changes','Building project','Running tests','Finding files'):
         project=_project_name(cwd)
         if project:return f'{caption} · {project}'
     return caption
@@ -358,26 +361,56 @@ def _file_actions(action,paths):
 
 
 def _command_caption(argv, already_coding):
-    if (len(argv) == 3 and Path(argv[0]).name in ('sh','bash','dash','zsh')
-            and argv[1] in ('-c','-lc')
-            and re.match(r"""^\s*(?:/[\w./-]+/)?python[\d.]*\s+-c\s+\S""", argv[2])):
-        return 'Running Python'
-    words = _command_words(argv)
-    if not words:
+    """Choose a display label without running shell syntax or exposing arguments."""
+    if not isinstance(argv,list) or not argv or not all(isinstance(a,str) for a in argv):
         return None
-    program, args = Path(words[0]).name, words[1:]
-    if re.fullmatch(r'python[\d.]*', program) and args[:1] == ['-c'] and len(args)>1:
-        return 'Running Python'
-    if program in ('cat', 'sed', 'head', 'tail') and args and _code_path(args[-1]):
-        return _file_caption('Reading', args[-1])
-    if program == 'rg' and (already_coding or (args and _code_path(args[-1]))):
-        return (_file_caption('Searching',args[-1]) if len(args)>1 and _code_path(args[-1]) else None) or 'Searching code'
+    if len(argv)>=3 and Path(argv[0]).name in ('sh','bash','dash','zsh') and argv[-2] in ('-c','-lc'):
+        # A pipe at the end of a file search is usually a pager. Never label
+        # its output as another operation, or parse lines of a here-document.
+        first=argv[-1].strip().partition('\n')[0]
+        if not first:return None
+        try:
+            lexer=shlex.shlex(first,posix=True,punctuation_chars=True)
+            lexer.whitespace_split=True
+            words=[]
+            for word in lexer:
+                if word in (';', '&&', '||', '|', '&', '>', '>>', '<', '<<', '<<-'):
+                    if word in (';', '&&') and words and words[0] in ('cd','pushd','export','set'):
+                        words=[]
+                        continue
+                    break
+                words.append(word)
+            argv=words
+        except ValueError:
+            return 'Running command'
+    words=_command_words(argv)
+    if not words:return 'Running command'
+    if _runs_tests(words):return 'Running tests'
+    program,args=Path(words[0]).name,words[1:]
+    if program in ('rg','grep','egrep','ripgrep','ag','ack','git') and (program!='git' or args[:1]==['grep']):
+        if '--files' in args:return 'Finding files'
+        # Limit named targets to unambiguous searches. An option value
+        # or a query can itself look like a Python or JavaScript filename.
+        return (_file_caption('Searching',args[-1]) if len(args)==2 and not args[0].startswith('-')
+                and _code_path(args[-1]) else None) or 'Searching code'
+    if program in ('ls','find','fd','fdfind','tree','locate','dir','du','stat','pwd'):
+        return 'Finding files'
+    if program in ('cat','sed','head','tail','less','more','bat','nl','wc','awk','cut','sort','readlink'):
+        if program=='sed' and any(a.startswith('-i') for a in args):return 'Editing code'
+        files=[a for a in args if not a.startswith('-') and (_code_path(a) or a.endswith(('.md','.txt','.rst','.csv','.log')))]
+        return (_file_caption('Reading',files[-1]) if files else None) or 'Reading file'
+    if program=='git' and args[:1] in (['status'],['log'],['show'],['branch']):
+        return 'Reviewing changes'
+    if re.fullmatch(r'python[\d.]*',program):return 'Running Python'
+    if program in ('make','cmake','ninja','msbuild'):return 'Building project'
+    if program in ('pip','pip3','npm','pnpm','yarn','uv') and 'install' in args[:2]:
+        return 'Installing packages'
     if program == 'git' and args[:1] == ['diff']:
         return (_file_caption('Reviewing changes',args[-1]) if len(args)>1 and _code_path(args[-1]) else None) or 'Reviewing changes'
     if (program in ('npm', 'pnpm', 'yarn') and args[:2] == ['run', 'build']
             or program in ('cargo', 'go', 'dotnet') and args[:1] == ['build']):
         return 'Building project'
-    return None
+    return 'Running command'
 
 
 def _shell_caption(command, already_coding):
@@ -391,8 +424,8 @@ def _shell_caption(command, already_coding):
 def _caption_batch(caption,argv,cwd):
     words=_command_words(argv)
     if caption and words:
-        if Path(words[0]).name=='cat':
-            files=_file_actions('Reading',[arg for arg in words[1:] if not arg.startswith('-') and _code_path(arg)])
+        if Path(words[0]).name=='cat' and caption.startswith('Reading'):
+            files=_file_actions('Reading',[arg for arg in words[1:] if not arg.startswith('-') and (_code_path(arg) or arg.endswith(('.md','.txt','.rst','.csv','.log')))])
             if files:return files
         if caption=='Running tests':
             files=_file_actions('Testing',[arg.split('::')[0] for arg in words[1:]
@@ -651,6 +684,14 @@ class _Lifetimes:
                 self.end(original)
             return
         if typ in (b'item_started', b'item_completed'):
+            # Some hosts only publish the completed item. Read its type,
+            # never the reasoning body, and let the renderer coalesce beats.
+            if typ == b'item_completed' and b'"item":{"type":"Reasoning",' in header:
+                match_turn = re.search(rb'"turn_id":"([\w.-]+)"',header)
+                turn = match_turn[1].decode() if match_turn else None
+                if (path,turn) not in self.ended_turns and self.turns.get(path) in (None,turn):
+                    self.callback('thought_beat',f'{path.stem}/{turn}/thought',True,None)
+                return
             # Also catch dynamically assembled calls from the actual typed
             # result, if their start could not be inferred from the wrapper.
             typed = _ITEM.search(header)
@@ -697,6 +738,7 @@ class _Lifetimes:
                     target = _desktop_target(argv)
                     if target is not None:
                         kind = 'computer'
+                        caption = None
                     elif len(argv)>=3 and argv[-2] in ('-c','-lc') and (edit:=_shell_edit(argv[-1])):
                         kind = 'code'
                         caption = edit
@@ -884,6 +926,18 @@ def _watch(root, stop, events):
         events.clear()
 
 
+def _reasoning_homes(home):
+    """Only include profiles sharing this exact rollout store."""
+    yield home
+    if not (home/'sessions').is_dir():return
+    seen={(home/'logs_2.sqlite').resolve()}
+    for other in (home.parent/'.codex', *home.parent.glob('.codex-*')):
+        log=(other/'logs_2.sqlite')
+        if log.is_file() and log.resolve() not in seen and (other/'sessions').resolve()==(home/'sessions').resolve():
+            seen.add(log.resolve())
+            yield other
+
+
 def _follow_reasoning(home, stop, callback):
     """Track model output item boundaries. Only type, ID and timestamps are read."""
     location=(home/'logs_2.sqlite').resolve().as_uri()+'?mode=ro'
@@ -903,12 +957,17 @@ def _follow_reasoning(home, stop, callback):
                 if high<cursor:break
                 rows=db.execute("""SELECT thread_id,substr(feedback_log_body,-150),ts,
                                       instr(feedback_log_body,'handle_output_item_done:')>0, target
-                                   FROM logs WHERE id>? AND id<=? AND thread_id IS NOT NULL
+                                      ,CASE WHEN thread_id IS NULL THEN substr(feedback_log_body,1,380) END
+                                   FROM logs WHERE id>? AND id<=?
                                    AND (target='codex_core::stream_events_utils' OR
                                         (target='codex_core::tasks' AND instr(feedback_log_body,'aborting running task')>0))
                                    ORDER BY id""",(cursor,high))
                 now=time.monotonic()
-                for thread,tail,stamp,done,target in rows:
+                for thread,tail,stamp,done,target,prefix in rows:
+                    if not thread:
+                        match=re.search(r'(?:conversation\.id|thread\.id|thread_id)="?([a-f0-9-]{36})\b',prefix or '')
+                        if not match:continue
+                        thread=match[1]
                     if target=='codex_core::tasks':
                         finish(thread)
                         continue
@@ -945,12 +1004,13 @@ def follow_work(stop, callback):
     completion when Codex supplies the resolved invocation in its typed item.
     """
     root = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'sessions'
-    listener=threading.Thread(target=_follow_reasoning,args=(root.parent,stop,callback),daemon=True)
-    listener.start()
+    listeners=[threading.Thread(target=_follow_reasoning,args=(home,stop,callback),daemon=True)
+               for home in _reasoning_homes(root.parent)]
+    for listener in listeners:listener.start()
     events = _Lifetimes(callback)
     while not stop.is_set():
         try:
             _watch(root, stop, events)
         except OSError:
             stop.wait(1)
-    listener.join(2)
+    for listener in listeners:listener.join(2)

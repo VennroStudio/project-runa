@@ -848,11 +848,11 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       for(const g of buffers)g.dispose();
       for(const m of materials)m.dispose();
     },
-    update(dt,available,target,seated=0,finish=null,thoughtAge=0,walking=false){
+    update(dt,available,target,seated=0,finish=null,thoughtAge=0,moving=false,task=null,handsBusy=false,attention=0){
       if(!available){
-        // Locomotion owns the hands during a jump or a seat change. Resume
-        // the same working loop when the base pose can use both hands again.
-        if((active==='code'||active==='research') && matchesRequest()){
+        // A hidden workspace keeps its timeline. Ordinary travel never
+        // enters this branch, even when both hands are supporting the body.
+        if(active && matchesRequest()){
           root.visible=false;anchored=false;
         }else clear();
         return null;
@@ -897,10 +897,14 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       const currentRequest=matchesRequest();
       if(currentRequest){time=Math.min(end,time+dt);ideaTime=0;}
       frame.kind=active;frame.operating=time>=end-.00001 && currentRequest && !brushSlip?.busy;
+      frame.scanX=0;
+      const observing=active==='code' && frame.operating && !finish && task && task.kind!=='type';
+      const readAge=observing?task.age%5.6:0;
+      const reading=observing?ramp(readAge,.12,.55)*(1-ramp(readAge,task.kind==='run'?1.4:2.2,2.75)):0;
       if(active==='code'){
         // Release the keys for one thinking beat, then resume at the same stroke.
         const pause=frame.operating && !finish?ramp(thoughtAge,0,.26)*(1-ramp(thoughtAge,.93,1.42)):0;
-        typingPause+=(pause-typingPause)*(1-Math.exp(-16*dt));
+        typingPause+=(Math.max(pause,reading,Number(handsBusy),attention)-typingPause)*(1-Math.exp(-16*dt));
       }
       if(frame.operating){
         workingTime+=active==='code'?dt*(1-typingPause):dt;
@@ -917,7 +921,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       frame.left.indexPad=frame.right.indexPad=frame.left.fist=frame.right.fist=0;
       frame.left.point=frame.right.point=frame.left.tap=frame.right.tap=0;
       vrm.scene.worldToLocal((bones.chest||bones.spine).getWorldPosition(anchor));
-      if(active==='code' && !walking && time>=1){
+      if(active==='code' && !moving && time>=1){
         if(!anchored){deskAnchor.copy(anchor);anchored=true;}
         anchor.copy(deskAnchor);
       }else anchored=false;
@@ -941,9 +945,8 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
         readout.visible=frame.screen>.001;
         if(readout.visible){
           readout.position.copy(board.position);
-          // Leave a clear band between the typing fingers and the eye line
-          // when the pane is directly in front of the face.
-          readout.position.y+=.071+.083*frame.screen;
+          // The screen unfolds from just above the far row of keys.
+          readout.position.y+=.052+.083*frame.screen;
           readout.position.z+=.115;
           readout.scale.set(side*1.07,frame.screen*(.166/.153),1);
           readout.material.opacity=frame.screen;
@@ -1008,7 +1011,8 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       frame.typingGlance=0;
       if(active==='code'){
         const beat=workingTime%15;
-        const glance=frame.operating && !finish?Math.max(.63*typingPause,ramp(beat,8,8.48)*(1-ramp(beat,9.12,9.82))):0;
+        const glance=frame.operating && !finish?Math.max(reading,.63*typingPause,ramp(beat,8,8.48)*(1-ramp(beat,9.12,9.82))):0;
+        if(reading && task.kind==='scan')frame.scanX=-.086*reading*Math.cos((readAge-.45)*2.8);
         typingGlance+=(glance-typingGlance)*(1-Math.exp(-12*dt));
         frame.typingGlance=typingGlance;
         if(typingGlance>.001){

@@ -1,0 +1,73 @@
+// gjs outputs/runa/tests/voice_at_desk.js from project root.
+// Run the actual stage clock and desk together with synthetic levels (no audio).
+const read=path=>new TextDecoder().decode(imports.gi.GLib.file_get_contents(path)[1]);
+const T=Function(read('outputs/runa/vendor/vrm.min.js')+';return Runa3D')();
+const createProps=Function(read('outputs/runa/work-props.js')+';return createWorkProps')();
+function check(v,name){if(!v)throw Error(name);}
+async function checkDesk(seated,side){
+  const scene=new T.Scene(),bones={};
+  for(const [name,y] of Object.entries({chest:1,head:1.35,leftLowerLeg:seated?.84:.43,rightLowerLeg:.45})){
+    const joint=new T.Scene();
+    joint.position.y=y;scene.add(joint);bones[name]=joint;
+  }
+  const props=createProps(T,{scene},bones,1.6,null,{screenActivities:false});
+  let now=0,next,frame,state,error;
+  const avatar={
+    work(...args){props.set(...args);},
+    update(dt,s){
+      state=s;
+      frame=props.update(dt,true,null,seated,null,s.thoughtOverlay,false,s.taskMotion,false,s.attention);
+      s.terminal=frame?.terminal;
+    }
+  };
+  const window={webkit:{messageHandlers:{runa:{postMessage(m){
+    const msg=JSON.parse(m);
+    if(msg.kind==='error')error=msg.data;
+  }}}}};
+  const doc={getElementById:()=>({style:{}}),querySelector:()=>({})};
+  const setup=Function('window','document','loadAvatar3D','createWorkCardImages','addEventListener','requestAnimationFrame','performance',
+      read('outputs/runa/stage.js').replace('init().catch','return init().catch'));
+  await setup(window,doc,async()=>avatar,()=>({}),()=>{},f=>{next=f;},{now:()=>now});
+  check(!error,error);
+  const api=window.runa;
+  const step=(level=0)=>{now+=40;api.audio(level);next(now);};
+  api.work('code','room',side);
+  for(let i=0;i<80;i++)step();
+  const desk=frame.terminal,board=frame.keyboard;
+  check(desk.visible && board.visible && state.attention===0,'no phantom voice');
+  const taps=()=>Math.max(frame.left.tap,frame.right.tap);
+  let beats=0,raised=false;
+  for(let i=0;i<210;i++){
+    if(i===60)api.expression('surprised');
+    if(i===125)api.expression('amused');
+    step(i%36<10?0:.42);
+    check(frame.terminal===desk && frame.keyboard===board && board.visible && desk.visible,'same visible props');
+    if(i>27)check(state.attention>.99 && taps()<.01,'sustained eye contact and typing pause across words');
+    if(i===84)check(state.expressionWeight>.95 && state.mouth>0,'speech and surprise overlap');
+    if(state.chuckle>.4 && !raised)beats++;
+    raised=state.chuckle>.4;
+    if(i===148)check(!state.chuckle && !state.laugh && state.smile>.22,'only the smile lingers');
+  }
+  check(beats===2 && !state.smile,'two brief shoulder beats then neutral');
+  for(let i=0;i<14;i++)step();
+  check(state.attention>.99 && !state.mouth,'hold the gaze with mouth closed');
+  let resumed=false;
+  for(let i=0;i<70;i++){step();resumed ||= taps()>.85;}
+  check(resumed && state.attention<.001,'resume typing');
+  for(const [label,kind] of [['Finding files','scan'],['Reading file','read'],['Running tests','run']]){
+    api.workCaption(label,'room');
+    for(let i=0;i<22;i++)step();
+    check(state.taskMotion.kind===kind && taps()<.02 && frame.typingGlance>.8,'observing '+kind);
+    if(kind==='scan')check(Math.abs(frame.scanX)>.005,'scan across results');
+  }
+  api.chatGestures(false);
+  for(let i=0;i<30;i++)step(.40);
+  check(state.mouth>0 && state.attention<.01,'muted gestures retain lip sync');
+}
+const loop=new imports.gi.GLib.MainLoop(null,false);
+let failure;
+(async()=>{for(const seated of [0,1])for(const side of [-1,1])await checkDesk(seated,side);})()
+  .catch(e=>{failure=e;}).finally(()=>loop.quit());
+loop.run();
+if(failure)throw failure;
+print('Voice, gaze, gestures, key release and resumption passed in four desk poses.');

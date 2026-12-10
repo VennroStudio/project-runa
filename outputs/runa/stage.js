@@ -10,6 +10,7 @@ async function init() {
   const badges=document.getElementById('work-layers');
   let thoughtSince=null,searching=false;
   let action='Coding', text='coding', owner=null, revealed=0;
+  const taskMotion={kind:'type',age:0};
   let scrollStart=0;
   const caption={line:'>',history:[],retiring:null,scroll:1};
   function workCaption(value,context){
@@ -22,6 +23,10 @@ async function init() {
       scrollStart=performance.now();caption.scroll=caption.retiring?0:1;
     }
     action=value;owner=context;
+    taskMotion.kind=/^(Searching|Finding)/.test(value)?'scan':
+      /^(Reading|Reviewing)/.test(value)?'read':
+      /^(Running|Building|Testing|Installing)/.test(value)?'run':'type';
+    taskMotion.age=0;
     const split=value.indexOf(' · ');
     text=split<0?value.toLowerCase():value.slice(0,split).toLowerCase()+' '+value.slice(split+3);
     revealed=0;caption.line='>';
@@ -34,11 +39,13 @@ async function init() {
     }
     if(lastProjection && now-lastProjectionAt<32)return;
     const bays=['center','research','image'];
-    const moved=!lastProjection || bays.some(bay=>projection[bay].some(([x,y],i)=>
+    const opacity=Number(canvas.style.opacity||1);
+    const moved=!lastProjection || opacity!==lastProjection.opacity || bays.some(bay=>projection[bay].some(([x,y],i)=>
       Math.abs(x-lastProjection[bay][i][0])>.35 || Math.abs(y-lastProjection[bay][i][1])>.35));
     if(moved){
       lastProjectionAt=now;
       lastProjection=Object.fromEntries(bays.map(bay=>[bay,projection[bay].map(([x,y])=>[x,y])]));
+      lastProjection.opacity=opacity;
       notify('workstationProjection',lastProjection);
     }
   }
@@ -46,6 +53,7 @@ async function init() {
     const box=state.terminal||state.layerAnchor;
     badges.hidden=!(box && !state.speaking && searching);
     if(badges.hidden)return;
+    badges.style.opacity=canvas.style.opacity;
     const x=Math.min(innerWidth-badges.offsetWidth,box.x+box.width-badges.offsetWidth);
     badges.style.left=Math.max(0,Math.round(x))+'px';
     badges.style.top=Math.max(0,Math.round(box.y)-badges.offsetHeight-2)+'px';
@@ -64,7 +72,7 @@ async function init() {
     return result;
   }
   let volume=0, gain=1.55, heard=0, targetX=0, targetY=0, previous=performance.now();
-  let lastVoice=-Infinity;
+  let lastVoice=-Infinity,chatGestures=true,deskAttention=false;
   let cue=null, cueStart=0, outcome=null, outcomeStart=0, propResult=false;
   let entry=null;
 
@@ -89,19 +97,27 @@ async function init() {
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);
     // Explicit voice cues drive standard VRM controls directly.
     const age=(now-cueStart)/1000;
-    const duration=cue==='amused'?2.55:2.9;
+    const duration=cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
     const phase=Math.min(1,age/duration);
     const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-    const strength=cue?smooth(age/.38)*(1-smooth((age-duration+.85)/.85)):0;
+    const strength=cue?smooth(age/(cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
+    // Sustain eye contact through word breaks, then release the desk gently.
+    const glance=1-smooth((now-lastVoice-650)/600);
+    const reaction=cue && cue!=='hair' && cue!=='glance'
+      ? smooth(age/.20)*(1-smooth((age-duration+.35)/.65)):0;
+    const desired=chatGestures?Math.max(glance,reaction):0;
+    state.attention=(state.attention||0)+(desired-(state.attention||0))*(1-Math.exp(-13*dt));
     const resultPhase=Math.min(1,(now-outcomeStart)/1450);
     const resultWeight=outcome?Math.sin(Math.PI*resultPhase)**2:0;
     state.nod=(cue==='agree' ? strength*(.10+.17*(1-Math.cos(phase*Math.PI*4))*.5) : 0)
       +resultWeight*(outcome==='success'?.13:outcome==='failure'?.095:.035);
     state.resultShake=outcome==='failure'?.10*resultWeight*Math.sin(resultPhase*Math.PI*3):0;
-    state.laugh=cue==='amused'?Math.min(1,phase/.15,(1-phase)/.30):0;
-    // Three exhalations with a softer last beat and a quiet release.
-    state.chuckle=state.laugh*Math.sin(Math.PI*3*phase)**2*(1-.38*phase);
-    state.smile=Math.max(cue==='pleased'?strength*.79:state.laugh*.86,outcome==='success'?.22*resultWeight:0);
+    // Two short voiced pulses. The smile lingers without another shoulder beat.
+    const laughPhase=Math.min(1,age/.80);
+    state.laugh=cue==='amused'?smooth(age/.12)*(1-smooth((age-.52)/.28)):0;
+    state.chuckle=state.laugh*Math.sin(Math.PI*2*laughPhase)**2*(1-.32*laughPhase);
+    const grin=cue==='amused'?.62*smooth(age/.16)*(1-smooth((age-.60)/.82)):0;
+    state.smile=Math.max(cue==='pleased'?strength*.79:state.laugh*.86,grin,outcome==='success'?.22*resultWeight:0);
     state.blink=Math.max(state.blink,.55*state.laugh+.20*state.chuckle);
     state.workFinish=propResult && now-outcomeStart<2150
       ? {value:outcome,age:(now-outcomeStart)/1000} : null;
@@ -128,7 +144,13 @@ async function init() {
       if(caption.scroll===1)caption.retiring=null;
     }
     state.terminalCaption=caption;
+    if(state.terminal)taskMotion.age+=dt;
+    state.taskMotion=taskMotion;
     avatar.update(dt,state);
+    if(Boolean(state.deskAttention)!==deskAttention){
+      deskAttention=Boolean(state.deskAttention);
+      notify('deskAttention',deskAttention);
+    }
     reportWorkstation(state.workstation,now);
     drawLayers(state);
     requestAnimationFrame(draw);
@@ -268,8 +290,9 @@ async function init() {
     gaze(x,y){targetX=x;targetY=y;},
     audio(level){volume=level;heard=performance.now();},
     gain(value){gain=value;},
+    chatGestures(enabled){chatGestures=enabled;if(!enabled)cue=null;},
     expression(value){
-      if(['agree','pleased','amused','annoyed','sad','surprised','relaxed','hair','glance'].includes(value)){
+      if(['agree','pleased','amused','annoyed','sad','surprised','oops','startled','relaxed','hair','glance'].includes(value)){
         cue=value;cueStart=performance.now();
       }
     },

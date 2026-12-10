@@ -148,9 +148,9 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
   const handPoint=new T.Vector3();
   const layerAnchor={x:0,y:0,width:0};
   const screenBox={x:0,y:0,width:0,height:0};
-  const keyTarget=new T.Vector3(),lineTarget=new T.Vector3();
-  let coding=false, typingLean=0, surprisedPose=0, happyPose=0;
-  let workReady=false,stowing=false,operating=null,conducting=false,thinking=false;
+  const keyTarget=new T.Vector3(),lineTarget=new T.Vector3(),viewerTarget=new T.Vector3();
+  let typingLean=0, startledPose=0, curiousPose=0, happyPose=0;
+  let workReady=false,stowing=false,operating=null,conducting=false;
   let walked=0, walkBlend=0, remaining=Infinity;
   let standingWidth=0;
   let takeoff=0, flight=0, landing=0, edgeRow=.33, edgeColumn=null, apex=.5;
@@ -219,12 +219,22 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     musicWeight=ease(musicWeight,(state.musicSway || seatedDance) && atRest?(requestedWork?.45:1):0,5,dt);
     const musicRock=musicWeight*Math.sin(elapsed*5.4);
     const musicNod=musicWeight*(.5-.5*Math.cos(elapsed*10.8));
-    const conversationalPose=atRest || mode==='walk';
+    const conversationalPose=!watching && !danceFrame;
     const expressionWeight=conversationalPose?(state.expressionWeight||0):0;
-    surprisedPose=ease(surprisedPose,state.gesture==='surprised'?expressionWeight:0,9,dt);
+    startledPose=ease(startledPose,state.gesture==='startled'?expressionWeight:0,9,dt);
+    // An interesting discovery draws her closer. The defensive recoil is
+    // reserved for an actual fright. Eyes lead the tilt and a small answering nod.
+    curiousPose=ease(curiousPose,state.gesture==='surprised'?expressionWeight:0,14,dt);
+    const discovery=curiousPose*ramp(state.gestureAge||0,.16,.54);
+    const settleNod=discovery*(1-ramp(state.gestureAge||0,.56,.90));
     happyPose=ease(happyPose,state.gesture==='pleased'?expressionWeight:0,8,dt);
     const happyBeat=state.gesture==='pleased'
       ? ramp(state.gestureAge,.57,.97)*(1-ramp(state.gestureAge,1.08,1.65)):0;
+    // Sheepish recognition: shoulders draw in, the eyes dart aside and
+    // the head follows before she looks back at the person speaking.
+    const slip=state.gesture==='oops'?expressionWeight:0;
+    const aside=slip*(1-ramp(state.gestureAge||0,1.10,1.78));
+    const tuck=slip*ramp(state.gestureAge||0,.06,.37)*(1-ramp(state.gestureAge||0,.61,1.32));
     const contactAge=elapsed-highFiveAt;
     const recoil=atRest?ramp(contactAge,0,.085)*(1-ramp(contactAge,.085,.38)):0;
     const greetingSmile=atRest?ramp(contactAge,0,.16)*(1-ramp(contactAge,.38,.86)):0;
@@ -242,6 +252,9 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     const laugh=(state.laugh || 0)*(1-irritation);
     const chuckle=(state.chuckle || 0)*(1-irritation);
     const laughAtRest=resting || mode==='sit';
+    // Behind the terminal a full forward bend hides her eyes. Keep the
+    // shoulder beats, but take most of the bow out of a seated laugh.
+    const bow=operating==='code' && laughAtRest?.24:1;
     // The feet settle first. The shoulder and head follow the hand a little later.
     const arrivalTime=mode==='arrive'?gestureTime:0;
     const weightShift=ramp(arrivalTime,.35,1.30)*(1-ramp(arrivalTime,2.77,3.98));
@@ -249,7 +262,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     for(const [side,sign] of [['left',1],['right',-1]]){
       const clavicle=bones[side+'Shoulder'];
       if(clavicle)clavicle.rotation.z=sign*((laughAtRest?1:.55)*(.055*laugh+.18*chuckle)
-        +.17*surprisedPose+(sign<0?.12:.04)*happyPose+.12*irritation-.13*relief+.08*clap+(sign>0?.10:-.025)*brushLean)+.035*musicRock;
+        +.16*tuck+.17*startledPose+(sign<0?.12:.04)*happyPose+.12*irritation-.13*relief+.08*clap+(sign>0?.10:-.025)*brushLean)+.035*musicRock;
     }
     const idle=updateIdle(dt,mode,!activeClip && quiet>.5 && !yawn && !doze && !greetingSmile && !clap && !relief);
     const glance=resting && state.gesture==='glance' && state.gestureAge<2.18?ramp(state.gestureAge,0,.62)*(1-ramp(state.gestureAge,1.3,2.18)):0;
@@ -319,7 +332,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       seatSwing=next;
       if(Math.abs(next)<.0002 && Math.abs(seatSwingVelocity)<.002)seatSwing=seatSwingVelocity=0;
     }
-    if(bones.chest)turn('chest',-.145*surprisedPose+.08*happyPose+.055*brushLean+.10*laugh+.12*chuckle+(down ? .26 : up ? -.18 : 0)-breath*.025*(restWeight+.55*seated)-.015*restWeight+.095*artWeight+.14*typingLean,.15*brushLean+.045*restWeight+.23*artYaw+.12*idle.headX,+.07*happyPose-.077*brushLean-lean*.43-(.028+.009*sway)*restWeight+.065*artYaw,blend);
+    if(bones.chest)turn('chest',+.052*tuck-.145*startledPose+.085*discovery+.08*happyPose+.055*brushLean+bow*(.10*laugh+.12*chuckle)+(down ? .26 : up ? -.18 : 0)-breath*.025*(restWeight+.55*seated)-.015*restWeight+.095*artWeight+.14*typingLean,.15*brushLean+.045*restWeight+.23*artYaw+.12*idle.headX,+.07*happyPose-.077*brushLean-lean*.43-(.028+.009*sway)*restWeight+.065*artYaw,blend);
     if(walk){
       const strideWeight=Math.min(ramp(walked,0,.11),ramp(remaining,0,.11));
       walkBlend=ease(walkBlend,strideWeight,18,dt);
@@ -340,7 +353,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
              sign*.14*restWeight,0,blend);
 
       }
-      turn('spine',.045*weightShift+.26*kneeLoad+.12*airborne+.48*grip+.38*crouch+.58*brace*(1-seated)+.14*seated+(laughAtRest?.13*laugh+.19*chuckle:0)+.19*irritation+(.015+.010*breath)*restWeight,.065*weightShift+.095*restWeight+direction*.16*irritation,-lean+.26*brace*(1-seated)+(.093-.012*sway)*restWeight+.055*musicRock,blend);
+      turn('spine',.045*weightShift+.26*kneeLoad+.12*airborne+.48*grip+.38*crouch+.58*brace*(1-seated)+.14*seated+(laughAtRest?bow*(.13*laugh+.19*chuckle):0)+.19*irritation+(.015+.010*breath)*restWeight,.065*weightShift+.095*restWeight+direction*.16*irritation,-lean+.26*brace*(1-seated)+(.093-.012*sway)*restWeight+.055*musicRock,blend);
     }
     const reclineBeat=activeClip && mode==='recline'?Math.sin(clipAge*6)*ramp(clipAge,0,.4):0;
     if(reclined){
@@ -363,9 +376,22 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     const pelvisPlane=bonePosition('hips').y-profile.seatDepth;
     const support=dismount || seatedPose?perched:ramp(action,3.08,4.23);
     const plane=standingPlane+(pelvisPlane-standingPlane)*support;
-    const available=workReady && (resting || mode==='sit' || (walk && coding) || (reclining && thinking));
-    const workFrame=props.update(dt,available,aim,seated,state.workFinish,state.thoughtOverlay,walk);
-    typingLean=ease(typingLean,workFrame?.kind==='code'?workFrame.weight*(1-.65*workFrame.typingGlance):0,6,dt);
+    // Position, facial expression, desk and hand contacts have independent
+    // lifetimes. During a spin the avatar and its displays share canvas opacity.
+    const available=workReady && !watching && !danceFrame && (!conducting || resting);
+    const movingAnchor=!atRest || (seated>.01 && seated<.99);
+    const handsBusy=jumping || holding || peek || up || down || reclining;
+    const attention=!conducting && !handsBusy && conversationalPose
+      ? (state.attention??expressionWeight):0;
+    const workFrame=props.update(dt,available,aim,seated,state.workFinish,state.thoughtOverlay,
+      movingAnchor,state.taskMotion,handsBusy,attention);
+    if(workFrame && !conducting){
+      // Keep the desk alive. Let the supporting hand brace the ledge,
+      // and allow both arms to catch the monitor during a crossing.
+      workFrame.right.weight*=1-brace;
+      if(handsBusy)workFrame.left.weight=workFrame.right.weight=0;
+    }
+    typingLean=ease(typingLean,workFrame?.kind==='code'?workFrame.weight*(1-.65*workFrame.typingGlance)*(1-attention):0,6,dt);
     artPose=workFrame && !workFrame.followingSpark && workFrame.kind==='think'?workFrame:null;
     if(workFrame?.operating && workFrame.kind!==operating){
       operating=workFrame.kind;
@@ -373,17 +399,22 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     }
     if(stowing && (!workFrame || workFrame.followingSpark)){
       stowing=false;
-      conducting=coding=false;
+      conducting=false;
       send('workStowed',true);
     }
     let gazeX=watching?.12*Math.sin(movieAge*.48):state.x;
     let gazeY=watching?.23+.04*Math.sin(movieAge*.68):state.y;
-    if(workFrame?.look){
+    if(workFrame?.look && !handsBusy){
       const head=vrm.scene.worldToLocal(bonePosition('head'));
       const to=workFrame.look;
       const weight=workFrame.weight;
       gazeX+=weight*(Math.max(-1,Math.min(1,(to.x-head.x)/(height*.20)))-gazeX);
       gazeY+=weight*(Math.max(-1,Math.min(1,(to.y-head.y)/(height*.28)))-gazeY);
+    }
+    if(workFrame?.scanX && !handsBusy)gazeX+=workFrame.scanX*5;
+    if(workFrame && attention){
+      gazeX*=1-attention;
+      gazeY*=1-attention;
     }
     const play=atRest && !clap && !relief && workFrame?.kind!=='code' && workFrame?.kind!=='computer'?Math.max(0,Math.min(1,cursor.strength||0)):0;
     gazeX+=(cursor.x-gazeX)*play;
@@ -398,15 +429,15 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     const calm=state.gesture==='relaxed'?emotionWeight:0;
     const thinkingTilt=workFrame && state.thoughtOverlay>0
       ? .048*ramp(state.thoughtOverlay,0,.7)*(.8+.2*Math.cos(state.thoughtOverlay*1.6)) : 0;
-    const headEmotion=conversationalPose ? .21*sadness-.20*surprisedPose-.08*happyPose+.08*calm : 0;
+    const headEmotion=conversationalPose ? .21*sadness+.18*tuck-.20*startledPose-.16*curiousPose+.115*settleNod-.08*happyPose+.08*calm : 0;
     if(bones.neck)turn('neck',.036*brushLean-.035*seated+study*(thoughtful?-.055:.15)+watchBrush*.30+.14*typingLean,gazeX*watchBrush*.38,0,blend);
-    turn('head',.10*brushLean+.075*musicNod+headEmotion-.25*idle.headY+.19*doze-.14*yawn-.21*laugh+.16*chuckle-.085*recoil+.20*reliefNod+.10*irritation-.21*grip+.016*breath*restWeight-.085*seated+.32*typingLean+state.nod-gazeY*7*deg*.65-.10*(workFrame?.typingGlance||0)+(down ? .35 : up ? -.35 : 0),
-         -.14*brushLean+.50*idle.headX+gazeX*(.147+.25*study+(workFrame?.kind==='computer'?.30*workFrame.weight:0))+direction*.10*irritation+shake+(state.resultShake||0)+.25*glance+(peek ? direction*.24*ramp(gestureTime,.16,.53) : 0),thinkingTilt+.13*happyPose-.04*surprisedPose-.16*brushLean-.070*musicRock+lean*.35+.038*glance-.115*laugh+study*(thoughtful?.15:.06),blend);
+    turn('head',.10*brushLean+.075*musicNod+headEmotion-.25*idle.headY+.19*doze-.14*yawn-.21*laugh+.16*chuckle-.085*recoil+.20*reliefNod+.10*irritation-.21*grip+.016*breath*restWeight-.085*seated+.32*typingLean+state.nod-gazeY*7*deg*.65-.10*(workFrame?.typingGlance||0)*(1-attention)+(down ? .35 : up ? -.35 : 0),
+         -.32*aside-.14*brushLean+.50*idle.headX+gazeX*(.147+.25*study+(workFrame?.kind==='computer'?.30*workFrame.weight:0))+direction*.10*irritation+shake+(state.resultShake||0)+.25*glance+(peek ? direction*.24*ramp(gestureTime,.16,.53) : 0),thinkingTilt+.16*slip-.215*discovery+.13*happyPose-.04*startledPose-.16*brushLean-.070*musicRock+lean*.35+.038*glance-.115*laugh+study*(thoughtful?.15:.06),blend);
     if(reclined)turn('head',-.11+.055*reclineBeat+state.nod,-reclineSide*.10+gazeX*.10,-reclineSide*.40,reclined);
     props.followHead?.(workFrame);
     const edgeHeight=camera.top-edgeRow*(camera.top-camera.bottom)-planted;
     if(jumping || holding)arms.jump(dt,takeoff,flight,apex,landing,grip,edgeHeight,direction,catching||holding||vault,holding,vault);
-    else arms.pose(mode,seated,walkBlend,phase,dt,gestureTime,brace,plane,idleHairTime,elapsed,fold,laughAtRest?laugh:0,workFrame,direction,(camera.right-camera.left)/2,workFrame?0:clap,clapClose,relief,surprisedPose,happyPose,happyBeat);
+    else arms.pose(mode,seated,walkBlend,phase,dt,gestureTime,brace,plane,idleHairTime,elapsed,fold,laughAtRest?laugh:0,workFrame,direction,(camera.right-camera.left)/2,workFrame?0:clap,clapClose,relief,startledPose,happyPose,happyBeat);
     if(reclined)arms.recline(reclineSide,reclined,pelvisPlane);
     if(danceFrame){
       dance.apply(danceFrame);
@@ -415,23 +446,25 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     }
     const face=vrm.expressionManager;
     if(face){
-      const blink=Math.max(state.blink,.91*doze,.74*yawn);
+      const blink=Math.max(state.blink,.45*tuck,.91*doze,.74*yawn);
       if(face.getExpression('blink')) face.setValue('blink',blink);
       else {
         if(face.getExpression('blinkLeft'))face.setValue('blinkLeft',blink);
         if(face.getExpression('blinkRight'))face.setValue('blinkRight',blink);
       }
-      if(face.getExpression('aa'))face.setValue('aa',Math.max(state.mouth,.49*yawn));
       const oh=face.getExpression('oh')?'oh':'ou';
-      if(face.getExpression(oh))face.setValue(oh,(workFrame?.surprise||0)*.42*(1-ramp(state.mouth,.01,.10)));
-      if(face.getExpression('happy'))face.setValue('happy',Math.max(state.smile,danceFrame?.weight*.32||0,.67*greetingSmile,.73*clap,.36*relief)*(1-irritation));
-      if(face.getExpression('sad'))face.setValue('sad',.86*sadness);
-      if(face.getExpression('surprised'))face.setValue('surprised',.78*surprise);
+      const rounded=face.getExpression(oh) && state.gesture==='surprised'
+        ? 1-ramp(state.gestureAge,.24,.47):0;
+      if(face.getExpression('aa'))face.setValue('aa',Math.max(state.mouth*(1-rounded),.49*yawn));
+      if(face.getExpression(oh))face.setValue(oh,Math.max(Math.min(.88,state.mouth*1.65)*rounded,(workFrame?.surprise||0)*.42*(1-ramp(state.mouth,.01,.10))));
+      if(face.getExpression('happy'))face.setValue('happy',Math.max(state.smile,.19*discovery,.40*slip,danceFrame?.weight*.32||0,.67*greetingSmile,.73*clap,.36*relief)*(1-irritation));
+      if(face.getExpression('sad'))face.setValue('sad',.86*sadness+.22*slip);
+      if(face.getExpression('surprised'))face.setValue('surprised',.78*startledPose+.54*surprise);
       if(face.getExpression('relaxed'))face.setValue('relaxed',.66*calm);
       if(face.getExpression('angry'))face.setValue('angry',irritation*.8);
     }
     if(vrm.lookAt){
-      vrm.lookAt.yaw=90*Math.max(-1,Math.min(1,gazeX*.83*(1-Math.abs(idle.eyesX))+.39*idle.eyesX));
+      vrm.lookAt.yaw=-14*aside+90*Math.max(-1,Math.min(1,gazeX*.83*(1-Math.abs(idle.eyesX))+.39*idle.eyesX));
       vrm.lookAt.pitch=-90*Math.max(-1,Math.min(1,gazeY*.68*(1-Math.abs(idle.eyesY))+.30*idle.eyesY));
     }
     // Plant the lowest foot on the floor, then anchor the sitting surface at 55% of the desktop window.
@@ -461,16 +494,25 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       const seamX=edgeColumn===null?null:camera.position.x+camera.left+edgeColumn*(camera.right-camera.left);
       arms.ledgeContact(surfaceY,span/innerHeight,seamX,mode,flight,direction,grip);
     }
-    if(workFrame?.keyboard)arms.keyboardContact(workFrame.keyboard);
+    if(workFrame?.keyboard && !handsBusy)arms.keyboardContact(workFrame.keyboard,brace);
     workCards.follow(workFrame?.workstation);
+    state.deskAttention=Boolean(atRest && workFrame?.terminal && attention>.85);
     state.workstation=workFrame?.workstation?projectWorkstation(workFrame.workstation,innerWidth,innerHeight):null;
     state.terminal=null;
     if(workFrame?.terminal){
       const pane=workFrame.terminal;
-      if(vrm.lookAt){
-        pane.localToWorld(lineTarget.set(0,.026,0));
+      if(vrm.lookAt && !handsBusy){
+        pane.localToWorld(lineTarget.set(workFrame.scanX||0,.026,0));
         workFrame.keyboard.localToWorld(keyTarget.set(0,0,.0112));
         keyTarget.lerp(lineTarget,workFrame.typingGlance);
+        // Look past the glass toward the viewer. Keep the target in world
+        // space and blend directions of equal length so the eyes don't snap.
+        if(attention && atRest){
+          bones.head.getWorldPosition(viewerTarget);
+          viewerTarget.z+=viewerTarget.distanceTo(keyTarget);
+          viewerTarget.x-=.26*height*aside;
+          keyTarget.lerp(viewerTarget,attention);
+        }
         vrm.lookAt.lookAt(keyTarget);
         vrm.lookAt.update(dt);
       }
@@ -514,7 +556,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       crown.project(camera);
       const marks=[Math.round((1+crown.x)*canvas.width/(2*renderer.getPixelRatio())),
         Math.round((1-crown.y)*canvas.height/(2*renderer.getPixelRatio())),
-        baseHeight||innerHeight,...workFrame.marks.map(v=>Math.round(v*100))];
+        baseHeight||innerHeight,...workFrame.marks.map(v=>Math.round(v*100*Number(canvas.style.opacity||1)))];
       if(!lastMarks || marks.some((value,i)=>value!==lastMarks[i])){
         send('thoughtMarks',marks);lastMarks=marks;
       }
@@ -561,8 +603,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     reconcile(){reconcileAt=elapsed;reconcileFold=previousFold;},
     work(kind,context,side,compact=false){
       requestedWork=kind;
-      thinking=kind==='think';
-      if(kind){conducting=kind==='computer';coding=kind==='code';}
+      if(kind)conducting=kind==='computer';
       props.set(kind,context,side,compact);
       operating=null;
       stowing=kind===null;

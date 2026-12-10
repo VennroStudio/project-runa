@@ -254,7 +254,7 @@ function createPosture(T, vrm, bones, height) {
       const gripWeight=workHand?workFrame.weight*workHand.weight:0;
       // The other hand keeps typing. A hand supporting a prop stays on its grip.
       const canGesture=workFrame?.kind==='code'?s<0:!gripWeight;
-      const expressive=canGesture?Math.min(1,surprise+joy):0;
+      const expressive=canGesture?Math.min(1,surprise+joy)*(s<0?1-brace:1):0;
       const happy=expressive?joy/(surprise+joy):0;
       arm.edgeLimit=mode==='peek'?.38:0;
       const peek=mode==='peek' && s===Math.sign(direction)?smooth(action/.26):0;
@@ -542,7 +542,7 @@ function createPosture(T, vrm, bones, height) {
 
   }
   const toBoard=vrm.scene.matrix.clone(), skinToBoard=toBoard.clone(), keyNormal=vec();
-  function keyboardContact(board){
+  function keyboardContact(board,brace=0){
     board.updateWorldMatrix(true,false);
     toBoard.copy(board.matrixWorld).invert();
     // Express one board-local unit along its key normal in character space,
@@ -550,6 +550,7 @@ function createPosture(T, vrm, bones, height) {
     vrm.scene.worldToLocal(board.localToWorld(keyNormal.set(0,0,1)));
     keyNormal.sub(vrm.scene.worldToLocal(board.getWorldPosition(current)));
     for(const [hand,arm] of armData.entries()){
+      if(arm.sign<0 && brace>.02)continue;
       for(let pass=0;pass<4;pass++){
         board.userData.startContact(hand);
         let lowest=Infinity,previousMesh=null;

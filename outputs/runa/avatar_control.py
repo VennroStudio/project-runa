@@ -13,7 +13,8 @@ from work_scenes import KINDS, OUTCOMES, SEARCH_OUTCOMES
 BUS = "local.vennro.RunaCodex"
 INTERFACE = "local.vennro.Runa.Control"
 PATH = "/local/vennro/Runa"
-GESTURES = ("agree","pleased","amused","annoyed","sad","surprised","relaxed","glance","hair")
+EMOTIONS = ("agree","pleased","amused","annoyed","sad","surprised","oops","startled","relaxed")
+GESTURES = EMOTIONS + ("glance","hair")
 MOVES = ("walk","jump","sit","dismount","peek","playful_exit","rest",*DANCES)
 XML = f"""<node><interface name="{INTERFACE}"><method name="Call">
 <arg name="request" type="s" direction="in"/><arg name="result" type="s" direction="out"/>
@@ -95,6 +96,7 @@ class AvatarControl:
             return app.reminders.cancel(request["thread_id"],request["id"])
         if op=="list":
             return {"ok":True,"ready":app.ready,"gestures":GESTURES,"movements":MOVES,
+                    "looking_up_from_code":app.desk_attention is True,
                     "activities":KINDS+OUTCOMES+SEARCH_OUTCOMES,"activity":app.activities.showing,"activity_stage":app.activities.stage,
                     "phase":app.leisure.mode if app.leisure.mode in DANCES and not app.leisure.departing else app.walk.phase,"pose":app.walk.pose,"enabled":app.prefs.get("chat_gestures",True),
                     "pending":self.pending[0][1] if self.pending and self.has_voice_direction() else None,
@@ -139,7 +141,7 @@ class AvatarControl:
                 if not isinstance(cue,dict):raise ValueError("Expected a cue object")
                 delay=cue.get("at_seconds")
                 emotion=cue.get("emotion")
-                if emotion not in GESTURES[:7]:raise ValueError("Unknown conversation emotion")
+                if emotion not in EMOTIONS:raise ValueError("Unknown conversation emotion")
                 if (type(delay) not in (int,float) or not math.isfinite(delay) or not 0<=delay<=15
                         or (plan and delay<=plan[-1][0])):
                     raise ValueError("Offsets must increase and be between 0 and 15 seconds")

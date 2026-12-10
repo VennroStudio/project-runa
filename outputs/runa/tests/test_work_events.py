@@ -11,6 +11,59 @@ from work_scenes import WorkScenes
 
 
 class Results(unittest.TestCase):
+    def test_folder_prefix_and_pipe_preserve_the_action_without_exposing_queries(self):
+        from work_events import _shell_caption
+        for command, label in [
+            ('cd repo && rg --files | head', 'Finding files'),
+            ('cd repo; cat src/scene.js | tail', 'Reading · scene.js'),
+            ('cd repo && python3 -m unittest discover', 'Running tests'),
+            ('rg -n "private.py"', 'Searching code'),
+            ("cd repo; echo 'do not show this'", 'Running command'),
+            ('cd repo && npm run build', 'Building project'),
+        ]:
+            self.assertEqual(_shell_caption(command,False),label)
+
+    def test_shared_sessions_only(self):
+        from tempfile import TemporaryDirectory
+        from work_events import _reasoning_homes
+        with TemporaryDirectory() as root:
+            base,work,other=[Path(root)/n for n in ('.codex','.codex-work','.codex-other')]
+            for home in (base,work,other):
+                home.mkdir()
+                (home/'logs_2.sqlite').touch()
+            (base/'sessions').mkdir()
+            (other/'sessions').mkdir()
+            (work/'sessions').symlink_to(base/'sessions')
+            self.assertEqual(list(_reasoning_homes(base)),[base,work])
+            self.assertEqual(list(_reasoning_homes(work)),[work,base])
+
+    def test_completed_thought_coalesces_with_live_event_and_keeps_code(self):
+        owner='10000000-0000-0000-0000-000000000001'
+        path='rollout-2026-12-10T00-00-00-'+owner
+        self.event(path,'task_started','t')
+        self.event(path,'item_completed','t',item=dict(type='Reasoning',id='a'))
+        token=path+'/t/thought'
+        self.assertEqual(self.events,[('thought_beat',token,True,None)])
+        app=Mock(ready=True)
+        scenes=WorkScenes(app)
+        with patch('work_scenes.time.monotonic',return_value=10) as now:
+            scenes.event('code_turn',path+'/t/typing',True,'Editing')
+            scenes.operating('code')
+            scenes.event('think',owner+'/live/think',True)
+            self.assertEqual(scenes.layers,(True,False))
+            scenes.event(*self.events[0])
+            self.assertNotIn(token,scenes.calls)
+            scenes.event('think',owner+'/live/think',False)
+            scenes.event(*self.events[0])
+            self.assertNotIn(token,scenes.calls)
+            now.return_value=13
+            scenes.event(*self.events[0])
+            self.assertEqual(scenes.layers,(True,False))
+            scenes.update(15)
+            self.assertEqual(scenes.layers,(False,False))
+            self.assertEqual(scenes.showing,'code')
+            self.assertFalse(any(c.args[:2]==('work',None) for c in app.js.call_args_list))
+
     def setUp(self):
         self.events = []
         self.watch = _Lifetimes(lambda *args: self.events.append(args))

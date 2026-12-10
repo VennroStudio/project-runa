@@ -77,6 +77,7 @@ class Companion(Gtk.Application):
         self.thought_marks=None
         self.work_displays=None
         self.workstation_projection=None
+        self.desk_attention=False
         self.workspace_screen=None
         self.workspace_entry=None
         self.workspace_serial=0
@@ -119,6 +120,8 @@ class Companion(Gtk.Application):
         self.prefs[key]=value
         if key=="mouth_gain":
             self.js("gain",value)
+        elif key=="chat_gestures":
+            self.js("chatGestures",value)
         elif key=="avatar_scale" and self.window:
             self.place_at_home(keep_perch=True)
         elif key in ("auto_cinema","auto_music"):
@@ -421,7 +424,10 @@ class Companion(Gtk.Application):
 
     def js(self,method,*args):
         if self.ready:
-            if method=="audio":self.control.audio(args[0])
+            if method=="audio":
+                self.control.audio(args[0])
+                if args[0]>.015 and self.activities.showing=="code" and self.prefs.get("chat_gestures",True):
+                    self.activities.hold_until=max(self.activities.hold_until,time.monotonic()+1.5)
             if method=="work" and args[0] is None and self.work_displays:
                 self.work_displays.hide()
             if method=="travel":
@@ -478,6 +484,9 @@ class Companion(Gtk.Application):
         if kind=="workstationProjection":
             self.workstation_projection=data
             return
+        if kind=="deskAttention":
+            self.desk_attention=bool(data)
+            return
         if kind=="thoughtMarks":
             if not self.workspace_entry and not self.playful_exit.phase:self.thought_marks.draw(data)
             return
@@ -509,6 +518,7 @@ class Companion(Gtk.Application):
             self.models.restore()
             self.js("viewport",self.avatar_size[1])
             self.js("gain",self.prefs.get("mouth_gain",1.55))
+            self.js("chatGestures",self.prefs.get("chat_gestures",True))
             if self.workspace_entry:self.enter_workspace(*self.workspace_entry)
             else:self.walk.reset(time.monotonic())
         elif kind=="error":self.status=str(data)
@@ -591,11 +601,9 @@ class Companion(Gtk.Application):
         if shelf!=self.paint_shelf:
             self.paint_shelf=shelf
             self.js("paintShelf",shelf)
-        positioned=(phase=="work_center" if self.activities.showing=="computer" else phase in ("sit","work_rest"))
-        if self.activities.showing=="code":
-            positioned=self.walk.pose[0] in ("walk","still","sit")
-        elif self.activities.showing=="think":
-            positioned=phase in ("rest","sit","work_rest") and self.walk.pose[0] in ("still","sit","recline")
+        # Only the conductor needs a physical destination. All floating
+        # surfaces travel in the avatar's local frame throughout a route.
+        positioned=self.activities.showing!="computer" or phase=="work_center"
         if self.activities.showing and positioned!=self.work_positioned:
             self.work_positioned=positioned
             self.js("workPositioned",positioned)

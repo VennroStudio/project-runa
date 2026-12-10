@@ -8,6 +8,10 @@ SEARCH_OUTCOMES = ("found", "empty")
 OUTCOMES = ("success", "failure", "cancelled", "unknown")
 
 
+def chat_id(owner):
+    return owner[-36:] if owner and owner.startswith("rollout-") else owner
+
+
 class SearchSequence:
     """Hold brief selections long enough to read when tool results arrive together."""
     def __init__(self):
@@ -78,6 +82,7 @@ class WorkScenes:
         self.hold_until = 0
         self.stow_until = 0
         self.think_until = 0
+        self.thought_ends = {}
 
     def suspend(self, value):
         if self.suspended==value:return
@@ -101,6 +106,19 @@ class WorkScenes:
 
     def event(self, kind, token, started, target=None, lifetime=None):
         now = time.monotonic()
+        if kind in ("think","thought_beat"):
+            owner=chat_id(token.partition("/")[0])
+            if kind=="thought_beat":
+                # A very short thought may start and end in one database poll.
+                # Avoid replaying one already shown by the live listener.
+                if now-self.thought_ends.get(owner,-10)<1.8 or any(
+                    c[0]=="think" and chat_id(c[3])==owner for c in self.calls.values()
+                ):return
+                kind,lifetime="think",1.65
+                self.thought_ends[owner]=now
+            elif not started:
+                self.thought_ends[owner]=now
+            self.thought_ends={key:end for key,end in self.thought_ends.items() if now-end<3}
         if kind == "side_detail":
             if not self.suspended and (token in self.calls or token in self.side_tail):
                 # GTK caches the previous card by value. Hand it a new snapshot
@@ -135,6 +153,7 @@ class WorkScenes:
             return
         if kind == "work_interrupted":
             prefix = token + "/"
+            self.calls.pop(prefix+"thought",None)
             owner=token.partition("/")[0]
             self.searches.pop(owner, None)
             for t, (_, _, side_owner) in list(self.side_tail.items()):
@@ -271,7 +290,7 @@ class WorkScenes:
 
     @property
     def uses_dance_hands(self):
-        return bool(self.coding) or any(kind in ("code","think") for kind, *_ in self.calls.values())
+        return bool(self.coding or self.reading or self.calls)
 
     def update(self, now):
         if self.suspended:
@@ -280,9 +299,13 @@ class WorkScenes:
             return
         kind, target, context = self.preferred(now)
         if self.stow_until:
-            if now < self.stow_until:
+            if kind and self.showing==kind and self.context==context and not self.finishing:
+                self.stow_until=0
+                self.has_operated=False
+                self.app.js("work",kind,context,self.app.work_portal_side(),getattr(self.app,"work_compact",False) is True)
+            elif now < self.stow_until:
                 return
-            self.stowed()
+            else:self.stowed()
         if self.finishing and now >= self.next_result:
             self.finishing = None
         if self.outcomes and now >= self.next_result:
@@ -319,11 +342,10 @@ class WorkScenes:
         else:
             self.caption = None
         # Reasoning logs identify a chat by UUID; tool events use its rollout filename.
-        owner_short=context[-36:] if context and context.startswith("rollout-") else context
-        active={c[0] for c in self.calls.values() if c[3] in (context,owner_short)}
+        active={c[0] for c in self.calls.values() if chat_id(c[3])==chat_id(context)}
         layers=(bool(kind and kind!="think" and "think" in active),
                 bool(kind and kind!="research" and "research" in active))
-        if self.showing and (kind!=self.showing or context!=self.context):
+        if self.showing and chat_id(context)!=chat_id(self.context):
             layers=(False,False)
         if layers!=self.layers:
             self.layers=layers
@@ -334,7 +356,8 @@ class WorkScenes:
                 self.app.walk.set_work(kind,target)
             return
         desk_kinds = ("code", *SIDE_ACTIVITIES)
-        same_desk = self.context == context and self.showing in desk_kinds and kind in desk_kinds
+        same_desk = (chat_id(self.context)==chat_id(context) and
+                     self.showing in (*desk_kinds,"think") and kind in desk_kinds)
         if self.showing and not same_desk:
             if self.showing!="think" and kind in (None,"think") and now < self.hold_until:
                 return

@@ -239,7 +239,7 @@ class Walk:
         if kind!=self.work_kind:
             self.work_shift=None
             self.work_insets=(0,0)
-        if kind not in (None,"think","code"):
+        if kind=="computer":
             self.protest_source=None
             self.reconcile_on_seat=False
         self.work_kind=kind
@@ -278,7 +278,7 @@ class Walk:
             return False
         # Typing uses the hands. Keep any route, including the landing and
         # subsequent waypoints that belong to a monitor crossing.
-        if self.work_kind=="code":
+        if self.work_kind!="computer":
             if self.phase=="sit" and recline_direction(self.support):
                 self.leave_ledge()
                 return True
@@ -291,26 +291,14 @@ class Walk:
             # A prop or chair needs an upright pose with enough headroom.
             self.leave_ledge()
             return True
-        if self.work_kind!="computer" and not self.support:
-            if self.phase in ("follow","approach_seam") and y!=area[1]+area[3]-h:
-                return False
-        if self.work_kind=="computer" and not self.support:
+        if not self.support:
             return self.approach_conductor_position(area,x,y,w,h)
         self.route.clear()
         self.after_peek.clear()
         self.destination=self.resume_route=None
-        if self.support:
-            if self.work_kind=="computer":
-                self.phase="work_rise"
-                self.animate("rise",self.direction)
-            else:
-                self.phase="sit"
-                self.animate("sit",self.direction)
-            # Continue through support validation and alignment every frame.
-            return False
-        self.phase="work_rest"
-        self.animate("still",self.direction)
-        return True
+        self.phase="work_rise"
+        self.animate("rise",self.direction)
+        return False
 
     def animate(self,mode,direction):
         pose=mode,direction
@@ -338,7 +326,7 @@ class Walk:
 
     def make_room_for_laugh(self,now):
         if self.phase!="workspace_entry" and not self.support and not self.flight and self.pose and self.pose[0] in ("walk","still"):
-            self.laugh_until=now+1.85
+            self.laugh_until=now+1.05
             self.animate("still",self.direction)
 
     def travel_pixels(self,speed,dt):
@@ -359,7 +347,7 @@ class Walk:
             self.phase="rise_to_follow"
             self.animate("rise",self.direction)
         elif kind=="stood" and self.support and (self.phase=="work_rise" or
-                (self.work_kind not in (None,"think","code") and not self.manual_peek and self.phase in ("rising","rise_to_follow"))):
+                (self.work_kind=="computer" and not self.manual_peek and self.phase in ("rising","rise_to_follow"))):
             self.step_aside=0
             if self.work_kind=="computer":
                 self.leave_ledge()
@@ -541,7 +529,7 @@ class Walk:
 
     def notice_cursor(self,now,px,py,x,y,w,h):
         if self.manual_peek:return
-        if self.work_kind not in (None,"think","code") or self.phase.startswith("work_"):return
+        if self.work_kind=="computer" or self.phase.startswith("work_"):return
         if self.phase=="peek_goodbye":return
         if self.phase=="landing" and self.reconcile_on_seat and containing(self.app.layout,px,py)!=self.protest_source:
             self.reconcile_on_seat=False

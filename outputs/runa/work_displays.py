@@ -472,6 +472,8 @@ class WorkDisplays:
         for card, geometry, bay in zip(cards, frames, bays):
             key = 'search' if card[0] == 'research' else 'image'
             visible.add(key)
+            # Match the fading WebGL portion when a card crosses the viewport.
+            self.screens[key].popup.set_opacity((quads or {}).get('opacity', 1.0))
             self.screens[key].show(card, geometry, bay, viewport)
         for key in self.screens.keys() - visible:
             self.screens[key].hide()
