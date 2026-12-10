@@ -495,7 +495,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
   const lensHand=hand(), leftHand=frame.left, rightHand=frame.right;
   const portalEntry=new T.Vector3(.213,.018,.105);
   const anchor=vec(),source=vec(),destination=vec(),temp=vec();
-  const gaze=vec(),pointer=vec(),press=vec();
+  const gaze=vec(),press=vec();
   let requested=null,active=null,time=0,clock=0,workingTime=0,ideaTime=0;
   let heldFinish=null,releaseTime=0;
   let typingGlance=0,typingPause=0,usedPortal=false,sparkTime=0;
@@ -790,27 +790,26 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     }
     frame.marks[3]=ramp(ideaTime,.11,.39)*(1-ramp(ideaTime,.96,1.32));
   }
-  function computer(t,target,dt){
-    // Screen right is the character's right when she faces away.
-    const x=-Math.max(-1,Math.min(1,target?.x||0)),y=Math.max(-1,Math.min(1,target?.y||0));
-    pointer.lerp(temp.set(x,y,0),1-Math.exp(-dt*12));
-    // One hand cues the target while the other carries the returning beat.
-    const beat=workingTime*Math.PI*1.35;
+  function computer(){
+    // Each hand gets a reach, a readable hold and a full return before the next cue.
+    const halfCycle=3.1;
+    const phase=workingTime%(2*halfCycle);
+    const leftTurn=phase<halfCycle;
+    const t=phase%halfCycle;
+    const reach=ramp(t,.40,1.18)*(1-ramp(t,1.92,2.77));
     for(const s of [-1,1]){
       const h=s>0?frame.left:frame.right;
-      const phase=beat+(s>0?0:Math.PI*.78);
-      const lift=.5+.5*Math.cos(phase);
-      const sweep=Math.sin(phase);
+      const extension=(s>0)===leftTurn?reach:0;
       h.weight=1;
       h.pad=0;
-      h.wrist.set(s*(.161+.030*sweep)+pointer.x*.065,
-                  .018+.077*lift+pointer.y*.055,.139+.036*lift);
-      h.facing.set(pointer.x*.55+s*(.20+.14*sweep),.12+.40*lift,.74).normalize();
-      h.thumb.set(-s*.34,.80,-.34).normalize();
-      h.curl=.48-.18*lift;
-      h.point=.25+.63*lift;
+      h.wrist.set(s*(.139+.125*extension),-.012+.068*extension,.125+.042*extension);
+      h.facing.set(s*(.06+.85*extension),.06+.07*extension,.98-.47*extension).normalize();
+      h.thumb.set(-s*.45,.80,-.22).normalize();
+      h.curl=.83;
+      h.point=1;
     }
-    frame.look.set(pointer.x*.68,.03+pointer.y*.48,.30);
+    const head=vrm.scene.worldToLocal(bones.head.getWorldPosition(temp));
+    frame.look.set((leftTurn?1:-1)*.23*reach,(head.y-anchor.y)/(height*scale),.44);
   }
   function matchesRequest(){
     return active===requested && side===(requested==='computer'?1:requestedSide) &&
@@ -882,9 +881,6 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
         scale=requestedCompact?.79:1;
         root.scale.set(side*height*scale,height*scale,height*scale);
         vrm.scene.add(root);
-        if(active==='computer'){
-          pointer.set(-(target?.x||0),target?.y||0,0);
-        }
       }
       if(!active)return null;
       const end=duration[active];
@@ -949,7 +945,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       }
       else if(active==='inspect_image')inspectPhoto(time);
       else if(active==='think')thinking(time);
-      else computer(time,target,dt);
+      else computer();
       // A standalone task uses the same frame and arc as the coding desk.
       // Its center surface is an anchor for the external display only.
       if(active!=='code'){

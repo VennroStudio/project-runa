@@ -142,16 +142,20 @@ print('Verified seated and standing work finishes with either portal orientation
   }
   const conductor=createProps(T,{scene},bones,1.6,null,{screenActivities:true});
   conductor.set('computer','conductor',1);
-  const heights=[[],[]];
-  for(let i=0;i<100;i++){
+  const states=[];
+  for(let i=0;i<320;i++){
     const frame=conductor.update(.05,true,{x:.9,y:.2},0,null);
     if(!frame?.operating)continue;
-    for(const [index,hand] of [frame.left,frame.right].entries()){
-      check(hand.weight>.9,'both conductor hands are engaged');
-      heights[index].push(hand.wrist.y);
-    }
-    check(frame.left.wrist.x>frame.right.wrist.x,'conducting wrists stay on their own sides');
+    const {left,right,look}=frame;
+    check(left.point===1 && right.point===1,'both index fingers stay extended');
+    const leftOut=left.wrist.x>.24, rightOut=right.wrist.x<-.24;
+    check(!(leftOut && rightOut),'one hand returns before the other points');
+    const state=leftOut?'left':rightOut?'right':'center';
+    if(states.at(-1)!==state)states.push(state);
+    if(leftOut)check(look.x>0 && right.facing.z>.98,'looks left; right hand points forward');
+    if(rightOut)check(look.x<0 && left.facing.z>.98,'looks right; left hand points forward');
+    if(Math.abs(look.x)<1e-6)check(left.facing.z>.98 && right.facing.z>.98,'neutral hands face forward');
   }
-  for(const path of heights)check(Math.max(...path)-Math.min(...path)>.08,'each wrist has a visible beat');
-  check(heights[0].some((y,i)=>Math.abs(y-heights[1][i])>.06),'the hands take different beats');
+  check(states.slice(0,9).join(',')==='center,left,center,right,center,left,center,right,center','left-first sequence repeats smoothly');
+  conductor.dispose();
 }

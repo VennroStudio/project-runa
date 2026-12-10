@@ -385,7 +385,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       gazeX+=weight*(Math.max(-1,Math.min(1,(to.x-head.x)/(height*.20)))-gazeX);
       gazeY+=weight*(Math.max(-1,Math.min(1,(to.y-head.y)/(height*.28)))-gazeY);
     }
-    const play=atRest && !clap && !relief && workFrame?.kind!=='code'?Math.max(0,Math.min(1,cursor.strength||0)):0;
+    const play=atRest && !clap && !relief && workFrame?.kind!=='code' && workFrame?.kind!=='computer'?Math.max(0,Math.min(1,cursor.strength||0)):0;
     gazeX+=(cursor.x-gazeX)*play;
     gazeY+=(cursor.y-gazeY)*play;
     arms.pointerPlay?.(play,cursor.x,cursor.y,cursor.side,recoil);
@@ -401,7 +401,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     const headEmotion=conversationalPose ? .21*sadness-.20*surprisedPose-.08*happyPose+.08*calm : 0;
     if(bones.neck)turn('neck',.036*brushLean-.035*seated+study*(thoughtful?-.055:.15)+watchBrush*.30+.14*typingLean,gazeX*watchBrush*.38,0,blend);
     turn('head',.10*brushLean+.075*musicNod+headEmotion-.25*idle.headY+.19*doze-.14*yawn-.21*laugh+.16*chuckle-.085*recoil+.20*reliefNod+.10*irritation-.21*grip+.016*breath*restWeight-.085*seated+.32*typingLean+state.nod-gazeY*7*deg*.65-.10*(workFrame?.typingGlance||0)+(down ? .35 : up ? -.35 : 0),
-         -.14*brushLean+.50*idle.headX+gazeX*(.147+.25*study)+direction*.10*irritation+shake+(state.resultShake||0)+.25*glance+(peek ? direction*.24*ramp(gestureTime,.16,.53) : 0),thinkingTilt+.13*happyPose-.04*surprisedPose-.16*brushLean-.070*musicRock+lean*.35+.038*glance-.115*laugh+study*(thoughtful?.15:.06),blend);
+         -.14*brushLean+.50*idle.headX+gazeX*(.147+.25*study+(workFrame?.kind==='computer'?.30*workFrame.weight:0))+direction*.10*irritation+shake+(state.resultShake||0)+.25*glance+(peek ? direction*.24*ramp(gestureTime,.16,.53) : 0),thinkingTilt+.13*happyPose-.04*surprisedPose-.16*brushLean-.070*musicRock+lean*.35+.038*glance-.115*laugh+study*(thoughtful?.15:.06),blend);
     if(reclined)turn('head',-.11+.055*reclineBeat+state.nod,-reclineSide*.10+gazeX*.10,-reclineSide*.40,reclined);
     props.followHead?.(workFrame);
     const edgeHeight=camera.top-edgeRow*(camera.top-camera.bottom)-planted;
