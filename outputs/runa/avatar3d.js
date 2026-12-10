@@ -437,7 +437,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     props.followHead?.(workFrame);
     const edgeHeight=camera.top-edgeRow*(camera.top-camera.bottom)-planted;
     if(jumping || holding)arms.jump(dt,takeoff,flight,apex,landing,grip,edgeHeight,direction,catching||holding||vault,holding,vault);
-    else arms.pose(mode,seated,walkBlend,phase,dt,gestureTime,brace,plane,idleHairTime,elapsed,fold,laughAtRest?laugh:0,workFrame,direction,(camera.right-camera.left)/2,workFrame?0:clap,clapClose,relief,startledPose,happyPose,happyBeat);
+    else arms.pose(mode,seated,walkBlend,phase,dt,gestureTime,brace,plane,idleHairTime,elapsed,fold,laughAtRest?laugh:0,workFrame,direction,(camera.right-camera.left)/2,workFrame?0:clap,clapClose,relief,startledPose,happyPose,happyBeat,atRest?curiousPose:0,atRest?slip:0);
     if(reclined)arms.recline(reclineSide,reclined,pelvisPlane);
     if(danceFrame){
       dance.apply(danceFrame);
@@ -549,14 +549,15 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       layerAnchor.y=(1-handPoint.y)*innerHeight/2;
       state.layerAnchor=layerAnchor;
     }
-    if(!state.speaking && workFrame?.marks.some(v=>v>.005)){
+    const exclaim=atRest && curiousPose>.025;
+    if(exclaim || (!state.speaking && workFrame?.marks.some(v=>v>.005))){
       const crown=bonePosition('head');
       crown.y+=crownHeight;
       camera.updateMatrixWorld();
       crown.project(camera);
       const marks=[Math.round((1+crown.x)*canvas.width/(2*renderer.getPixelRatio())),
         Math.round((1-crown.y)*canvas.height/(2*renderer.getPixelRatio())),
-        baseHeight||innerHeight,...workFrame.marks.map(v=>Math.round(v*100*Number(canvas.style.opacity||1)))];
+        baseHeight||innerHeight,...(exclaim?[0,0,0,curiousPose]:workFrame.marks).map(v=>Math.round(v*100*Number(canvas.style.opacity||1)))];
       if(!lastMarks || marks.some((value,i)=>value!==lastMarks[i])){
         send('thoughtMarks',marks);lastMarks=marks;
       }

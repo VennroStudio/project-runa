@@ -238,7 +238,7 @@ function createPosture(T, vrm, bones, height) {
     cursor.recoil=recoil;
   }
   const clapFingers=vec(),clapThumb=vec(),clapRotation=new T.Quaternion();
-  function pose(mode,seated,walkBlend,phase,dt,action,brace,plane,idleHairTime,elapsed,fold,laugh,workFrame,direction=1,viewHalf=Infinity,clap=0,clapClose=0,relief=0,surprise=0,joy=0,joyBeat=0) {
+  function pose(mode,seated,walkBlend,phase,dt,action,brace,plane,idleHairTime,elapsed,fold,laugh,workFrame,direction=1,viewHalf=Infinity,clap=0,clapClose=0,relief=0,surprise=0,joy=0,joyBeat=0,curious=0,slip=0) {
     const idle=mode==='still' || mode==='arrive' || mode==='settle' || mode==='rise' || mode==='warp_in' || mode==='warp_out',walk=mode==='walk';
     const weight=1-Math.exp(-dt*15);
     for(const arm of armData){
@@ -254,8 +254,12 @@ function createPosture(T, vrm, bones, height) {
       const gripWeight=workHand?workFrame.weight*workHand.weight:0;
       // The other hand keeps typing. A hand supporting a prop stays on its grip.
       const canGesture=workFrame?.kind==='code'?s<0:!gripWeight;
-      const expressive=canGesture?Math.min(1,surprise+joy)*(s<0?1-brace:1):0;
-      const happy=expressive?joy/(surprise+joy):0;
+      const point=s<0 && canGesture?curious:0;
+      const forehead=s<0 && canGesture?slip:0;
+      const total=surprise+joy+point+forehead;
+      const expressive=canGesture?Math.min(1,total)*(s<0?1-brace:1):0;
+      const happy=total?joy/total:0;
+      const lift=total?point/total:0,shy=total?forehead/total:0;
       arm.edgeLimit=mode==='peek'?.38:0;
       const peek=mode==='peek' && s===Math.sign(direction)?smooth(action/.26):0;
       const freeToPlay=(mode==='still'||mode==='sit') && !gripWeight && !brace && !fold && !laugh;
@@ -407,6 +411,18 @@ function createPosture(T, vrm, bones, height) {
         goal.x+=s*height*(.089+happy*(high?-.030:-.044));
         goal.y+=height*(-.014+happy*(high?.09-.052*joyBeat:-.153));
         goal.z+=height*(.119+happy*(high?-.022:.006));
+        if(lift){
+          current.copy(shoulder).addScaledVector(tipTarget.set(s*.078,.110,.098),height);
+          goal.lerp(current,lift);
+        }
+        if(shy){
+          // Come up outside the glass, then arc in toward the hairline.
+          position(bones.head,current);
+          current.x+=s*height*(.062+.064*Math.sin(Math.PI*expressive));
+          current.y+=height*.068;
+          current.z+=height*.113;
+          goal.lerp(current,shy);
+        }
         wrist.lerp(goal,expressive);
         pole.lerp(goal.set(s*(.75-.25*happy),-.84,-.35),expressive);
       }
@@ -438,6 +454,11 @@ function createPosture(T, vrm, bones, height) {
           const high=s<0;
           fingerDirection.lerp(goal.set(s*(.19-.26*happy),.90-happy*(high?.10:.56),.34+.42*happy).normalize(),expressive).normalize();
           pole.lerp(current.set(-s,.06,.22+.38*happy).normalize(),expressive).normalize();
+          if(lift)fingerDirection.lerp(goal.set(-s*.06,.99,.09).normalize(),lift*expressive).normalize();
+          if(shy){
+            fingerDirection.lerp(goal.set(-s*.86,.42,-.30).normalize(),shy*expressive).normalize();
+            pole.lerp(current.set(-s*.37,-.9,.08).normalize(),shy*expressive).normalize();
+          }
         }
         palm(arm,fingerDirection,pole,dt===0?1:weight+(1-weight)*Math.max(gripWeight,clap),brush*(1-gripWeight)*(1-clap)*(1-expressive),lapWeight*(1-expressive)*(1-acrossBody)*(1-reachCue)*(1-clap)*(thoughtful?1:1-gripWeight),brace,thoughtful?workHand:null,gripWeight);
       }else arm.hand.quaternion.rotateTowards(identity,dt*4);
@@ -455,7 +476,7 @@ function createPosture(T, vrm, bones, height) {
         const angle=-s*(restingCurl*(1-.78*seated)*(1-brush)+brushCurl*brush+.26*crossed);
         const fingerCurl=gripWeight?(workHand.curl+(index===0?.35*workHand.tap:0)+(index===1?.60*workHand.snap:0))*(index===0?1-workHand.point:1):0;
         const gripAngle=angle*(1-play)*(1-gripWeight)*(1-clap)*(1-.9*relief)-s*fingerCurl*gripWeight;
-        const targetAngle=gripAngle*(1-expressive)-s*expressive*happy*(s<0?.93:.31);
+        const targetAngle=gripAngle*(1-expressive)-s*expressive*(happy*(s<0?.93:.31)+(index===0?0:lift*1.06)+shy*.10);
         node.rotation.z+=(targetAngle-node.rotation.z)*(dt===0?1:weight);
       }
     }

@@ -83,6 +83,33 @@ class DisplayPlacement(unittest.TestCase):
 
 
 class ProjectedDisplay(unittest.TestCase):
+    def test_inspection_uploads_only_after_file_decode(self):
+        from unittest.mock import Mock
+        from work_displays import _Screen, GLib
+        from pathlib import Path
+        import time
+        screen = _Screen.__new__(_Screen)
+        screen.popup, screen.image, screen.set_texture = Mock(), Mock(), Mock()
+        screen.key = 'image'
+        screen.bay = screen.sent_bay = screen.hole = screen.geometry = None
+        screen.card = screen.texture = screen.path = screen.pending = screen.thumbnail = None
+        screen.timer = screen.started = 0
+        face = ((0,0),(50,0),(50,30),(0,30))
+        args = ((100,15,50,30,face), 'image', (0,0,500,500))
+        screen.show(('inspect_image', {}), *args)
+        screen.set_texture.assert_not_called()
+        source = Path(__file__).resolve().parents[1]/'assets'/'thought-idea.png'
+        screen.show(('inspect_image', {'path': str(source)}), *args)
+        screen.set_texture.assert_not_called()
+        until = time.monotonic()+2
+        while screen.pending and time.monotonic()<until:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(.003)
+        self.assertTrue(screen.thumbnail)
+        self.assertEqual(screen.set_texture.call_count, 1)
+        self.assertEqual(screen.set_texture.call_args.args[:2], ('image','image'))
+        screen.hide()
+
     def test_clipping_preserves_the_physical_corners(self):
         from work_displays import projected_geometry
         q = ((-20, 0), (80, 10), (77, 65), (-17, 74))

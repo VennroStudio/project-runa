@@ -329,6 +329,7 @@ class _Screen:
                     _, data = pixbuf.save_to_bufferv('png', ['compression'], ['1'])
                     self.thumbnail = base64.b64encode(data).decode('ascii')
                     self._refresh()
+                    self._place_popup(None)
             except GLib.Error:
                 pass
             finally:
@@ -397,8 +398,22 @@ class _Screen:
         elif not animate and self.timer and (changed or not geometry or kind != 'research'):
             GLib.source_remove(self.timer)
             self.timer = 0
+        # An inspection can arrive before its resolved path. Never upload a
+        # blank glass rectangle while GIO is reading the file or if it fails.
+        if kind == 'inspect_image' and not self.thumbnail:
+            if self.sent_bay:
+                self.set_texture(self.key, None, None, None)
+                self.sent_bay = None
+            self.popup.hide()
+            self.image.clear()
+            self.texture = None
+            return
         if refresh:
             self._refresh(changed)
+        self._place_popup(previous)
+
+    def _place_popup(self, previous):
+        geometry, hole = self.geometry, self.hole
         if geometry is None or hole == (0, 0, *geometry[2:4]):
             # Keep source textures through an edge-on turn or a fully in-viewport frame.
             if self.popup.get_visible():
