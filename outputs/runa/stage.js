@@ -74,6 +74,7 @@ async function init() {
   let volume=0, gain=1.55, heard=0, targetX=0, targetY=0, previous=performance.now();
   let lastVoice=-Infinity,chatGestures=true,deskAttention=false;
   let cue=null, cueStart=0, outcome=null, outcomeStart=0, propResult=false;
+  let uRelease=.79, carryU=0;
   let entry=null;
 
   function placeAtEdge(offset){
@@ -103,12 +104,13 @@ async function init() {
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);
     // Explicit voice cues drive standard VRM controls directly.
     const age=(now-cueStart)/1000;
-    const duration=cue==='ou'?1.05:cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
+    const duration=cue==='ou'?uRelease+.26:cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
     const phase=Math.min(1,age/duration);
     const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-    const strength=cue==='ou'?smooth(age/.065)*(1-smooth((age-.79)/.26))
+    const strength=cue==='ou'?smooth(age/.065)*(1-smooth((age-uRelease)/.26))
       :cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
-      :cue?smooth(age/(cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
+      :cue?smooth(age/(carryU?.46:cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
+    state.carryU=carryU*(1-smooth(age/.46));
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
     const reaction=cue && cue!=='hair' && cue!=='glance'
@@ -298,9 +300,13 @@ async function init() {
     gaze(x,y){targetX=x;targetY=y;},
     audio(level){volume=level;heard=performance.now();},
     gain(value){gain=value;},
-    chatGestures(enabled){chatGestures=enabled;if(!enabled)cue=null;},
-    expression(value){
+    chatGestures(enabled){chatGestures=enabled;if(!enabled){cue=null;carryU=0;}},
+    expression(value,joinAfter){
       if(['agree','pleased','amused','annoyed','sad','surprised','oh','ou','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
+        // Keep U through brief voice gaps. Never start the next beat without
+        // its playback cue, and release normally if the reply is interrupted.
+        carryU=cue==='ou' && state.gesture==='ou' && (value==='oops'||value==='sad')?state.expressionWeight:0;
+        uRelease=value==='ou' && joinAfter>0?Math.min(1.95,joinAfter+.35):.79;
         cue=value;cueStart=performance.now();
       }
     },

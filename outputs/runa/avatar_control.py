@@ -83,6 +83,12 @@ class AvatarControl:
 
     def play(self,gesture):
         self.started=(gesture,time.monotonic())
+        if gesture=="ou" and self.onset is not None and self.pending:
+            offset,following=self.pending[0]
+            delay=offset-(self.started[1]-self.onset)
+            if following in ("oops","sad") and 0<delay<=1.6:
+                self.app.voice_expression(gesture,"plugin",delay)
+                return
         self.app.voice_expression(gesture,"plugin")
 
     def command(self,request):

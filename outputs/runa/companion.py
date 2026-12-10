@@ -242,7 +242,7 @@ class Companion(Gtk.Application):
     def queue_laugh(self,source):
         GLib.idle_add(self.voice_expression,"amused",source)
 
-    def voice_expression(self,cue,source="manual"):
+    def voice_expression(self,cue,source="manual",join_after=None):
         if not self.prefs.get("chat_gestures",True):return
         if source=="audio" and self.control.has_voice_direction():return
         if cue=="amused" and self.ready:
@@ -251,7 +251,7 @@ class Companion(Gtk.Application):
             self.last_laugh=now
             self.walk.make_room_for_laugh(now)
             print("laugh cue",source,flush=True)
-        self.js("expression",cue)
+        self.js("expression",cue,join_after)
 
     def areas(self):
         display=self.window.get_display()

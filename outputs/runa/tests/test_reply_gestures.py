@@ -75,6 +75,7 @@ class ReplyGestureTests(unittest.TestCase):
         self.assertTrue(self.arm()['ok'])
         self.heard(101); self.heard(101.9)
         self.assertEqual(self.shown(),['ou'])
+        self.app.voice_expression.assert_called_once_with('ou','plugin',1.05)
         self.heard(102.06)
         self.assertEqual(self.shown(),['ou','oops'])
 

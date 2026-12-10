@@ -54,9 +54,10 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   // O and U are standalone VRoid vowels. Keep the resting eyes and
   // brows, including when a result smile is active behind the voice cue.
   const vowel=(cue==='oh'||cue==='ou') && face.getExpression(cue)?strength:0;
+  const carryU=state.carryU && face.getExpression('ou')?state.carryU:0;
   if(vowel)name=cue;
   if(cue==='amused')strength=Math.max(state.laugh||0,state.smile||0);
-  if(!name || !strength){
+  if(!name || (!strength && !carryU)){
     strength=Math.max(anger,idea,joy);
     name=!strength?'neutral':strength===anger?'angry':strength===idea?'surprised':'happy';
   }
@@ -70,17 +71,17 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   const blink=Math.max(state.blink||0,.91*doze,.74*yawn)*(1-wink);
   const paired=face.getExpression('blink')?0:blink;
   const separate=face.getExpression('blinkLeft') && face.getExpression('blinkRight');
-  const freeEyes=name==='happy'||name==='surprised'||vowel?1-strength:1;
+  const freeEyes=name==='happy'||name==='surprised'||vowel?1-strength:1-carryU;
   set('blink',freeEyes*Math.max(blink,separate?0:wink));
   set('blinkLeft',freeEyes*(paired+(cue==='wink_left'?wink:0)));
   set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
   set('oh',cue==='oh'?vowel:0);
-  set('ou',cue==='ou'?vowel:0);
+  set('ou',cue==='ou'?vowel:carryU);
   // A loud onset must not flash an open A before the U has rounded.
-  const rounding=cue==='ou' && state.gestureAge<.79 && face.getExpression('ou')?1:vowel;
+  const rounding=cue==='ou' && state.gestureAge<.79 && face.getExpression('ou')?1:vowel+carryU;
   const openFace=name==='surprised'||name==='happy';
   const freeMouth=openFace?1-.50*strength:1-rounding;
-  set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
+  set('aa',freeMouth*(1-carryU)**2*Math.max(state.mouth||0,.49*yawn));
 }
 
 // VRoid supplies the mouth part of each full-face pose separately. During
@@ -304,7 +305,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     // the head follows before she looks back at the person speaking.
     const slip=state.gesture==='oops'?expressionWeight:0;
     const aside=state.gesture==='ou'?.65*expressionWeight*ramp(state.gestureAge||0,.04,.35)
-      :slip*(1-ramp(state.gestureAge||0,1.10,1.78));
+      :.65*(state.carryU||0)+slip*(1-ramp(state.gestureAge||0,1.10,1.78));
     const tuck=slip*ramp(state.gestureAge||0,.06,.37)*(1-ramp(state.gestureAge||0,.61,1.32));
     const contactAge=elapsed-highFiveAt;
     const recoil=atRest?ramp(contactAge,0,.085)*(1-ramp(contactAge,.085,.38)):0;

@@ -3,6 +3,7 @@
 const read=path=>new TextDecoder().decode(imports.gi.GLib.file_get_contents(path)[1]);
 const T=Function(read('outputs/runa/vendor/vrm.min.js')+';return Runa3D')();
 const createProps=Function(read('outputs/runa/work-props.js')+';return createWorkProps')();
+const applyFace=Function(read('outputs/runa/avatar3d.js')+';return applyModelFace')();
 function check(v,name){if(!v)throw Error(name);}
 async function checkDesk(seated,side){
   const scene=new T.Scene(),bones={};
@@ -66,6 +67,21 @@ async function checkDesk(seated,side){
     if(i>=1 && i<19)check(state.expressionWeight===1 && state.gesture==='ou','sustained U');
   }
   check(!state.expressionWeight && state.mouth>0,'U returns to normal speech');
+  const values={},face={getExpression:()=>true,setValue:(k,v)=>values[k]=v};
+  api.expression('ou',1.05);
+  for(let i=0;i<30;i++)step(.5);
+  check(state.expressionWeight===1,'hold U across a short gap until the next beat');
+  api.expression('oops');
+  for(let i=1;i<=15;i++){
+    step(.5);
+    applyFace(face,state,1);
+    check(!values.neutral && !values.happy && Math.abs(values.ou+values.sad-1)<.001,'no third face between U and Sad');
+    if(i<=5)check(values.aa<.09,'no open A before the sad face takes over');
+  }
+  check(!values.ou && values.sad===1 && values.aa>.8,'regular speech resumes after the blend');
+  api.expression('ou',1.05);
+  for(let i=0;i<43;i++)step(0);
+  check(!state.expressionWeight && !state.carryU,'no stuck lips when the second beat is cancelled');
   api.chatGestures(false);
   for(let i=0;i<5;i++)step(.055/1.55);
   check(state.mouth>.32 && state.mouth<.5,'quiet speech visibly opens lips');
