@@ -74,7 +74,7 @@ async function init() {
   let volume=0, gain=1.55, heard=0, targetX=0, targetY=0, previous=performance.now();
   let lastVoice=-Infinity,chatGestures=true,deskAttention=false;
   let cue=null, cueStart=0, outcome=null, outcomeStart=0, propResult=false;
-  let uRelease=.79, carryU=0;
+  let uRelease=.79, carryU=0, uSpeechStart=null, releaseLipsAt=Infinity;
   let entry=null;
 
   function placeAtEdge(offset){
@@ -111,6 +111,12 @@ async function init() {
       :cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
       :cue?smooth(age/(carryU?.46:cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
     state.carryU=carryU*(1-smooth(age/.46));
+    // Keep the gaze and shoulders on the slower cue clock. The lips have
+    // their own release so the first word can start before the face settles.
+    if(uSpeechStart!==null && now-uSpeechStart>=180 && now-lastVoice>=55)
+      releaseLipsAt=Math.min(releaseLipsAt,now-55);
+    const heldU=cue==='ou'?strength:state.carryU;
+    state.ouWeight=heldU*(1-smooth((now-releaseLipsAt)/110));
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
     const reaction=cue && cue!=='hair' && cue!=='glance'
@@ -308,6 +314,10 @@ async function init() {
         carryU=cue==='ou' && state.gesture==='ou' && (value==='oops'||value==='sad')?state.expressionWeight:0;
         uRelease=value==='ou' && joinAfter>0?Math.min(1.95,joinAfter+.35):.79;
         cue=value;cueStart=performance.now();
+        if(!carryU){
+          uSpeechStart=value==='ou' && joinAfter>0?cueStart:null;
+          releaseLipsAt=uSpeechStart===null?Infinity:cueStart+Math.min(400,joinAfter*1000);
+        }else releaseLipsAt=Math.min(releaseLipsAt,cueStart);
       }
     },
     probe(){notify('probe',{...state,cardBays:cardImages.visibleBays(),danceClip:current.clip??null});}

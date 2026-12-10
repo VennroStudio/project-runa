@@ -68,17 +68,29 @@ async function checkDesk(seated,side){
   }
   check(!state.expressionWeight && state.mouth>0,'U returns to normal speech');
   const values={},face={getExpression:()=>true,setValue:(k,v)=>values[k]=v};
-  api.expression('ou',1.05);
-  for(let i=0;i<30;i++)step(.5);
-  check(state.expressionWeight===1,'hold U across a short gap until the next beat');
+  api.expression('ou',.4);
+  for(let i=0;i<10;i++)step(.5);
+  applyFace(face,state);
+  check(values.ou===1 && !values.aa,'hold the opening vowel');
   api.expression('oops');
   for(let i=1;i<=15;i++){
     step(.5);
     applyFace(face,state,1);
-    check(!values.neutral && !values.happy && Math.abs(values.ou+values.sad-1)<.001,'no third face between U and Sad');
-    if(i<=5)check(values.aa<.09,'no open A before the sad face takes over');
+    check(!values.neutral && !values.happy && Math.abs(state.carryU+values.sad-1)<.001,'no third face between U and Sad');
+    if(i===1)check(values.ou>0 && values.aa>.15,'the first voiced frame starts releasing U');
+    if(i===3)check(!values.ou && values.aa>.85 && values.sad<.25,'first word moves lips before Sad settles');
   }
   check(!values.ou && values.sad===1 && values.aa>.8,'regular speech resumes after the blend');
+  api.expression('ou',1.05);
+  for(let i=0;i<6;i++)step(.44);
+  for(let i=0;i<4;i++)step(0);
+  step(.16);
+  applyFace(face,state);
+  check(!values.ou && values.aa>.6 && state.gesture==='ou','a short break frees the lips even before a delayed cue');
+  api.expression('oops');
+  step(.16);
+  applyFace(face,state);
+  check(!values.ou && values.aa>.6,'a late hand gesture cannot pull the lips back into U');
   api.expression('ou',1.05);
   for(let i=0;i<43;i++)step(0);
   check(!state.expressionWeight && !state.carryU,'no stuck lips when the second beat is cancelled');

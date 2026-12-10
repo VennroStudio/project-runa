@@ -76,12 +76,15 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   set('blinkLeft',freeEyes*(paired+(cue==='wink_left'?wink:0)));
   set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
   set('oh',cue==='oh'?vowel:0);
-  set('ou',cue==='ou'?vowel:carryU);
-  // A loud onset must not flash an open A before the U has rounded.
-  const rounding=cue==='ou' && state.gestureAge<.79 && face.getExpression('ou')?1:vowel+carryU;
+  const lipsU=face.getExpression('ou')?(state.ouWeight??(cue==='ou'?vowel:carryU)):0;
+  set('ou',lipsU);
+  // Keep A out of the vowel attack, then follow the voice independently
+  // of the remaining eye/head transition.
+  const rounding=cue==='ou' && state.gestureAge<.065 && face.getExpression('ou')?1
+    :cue==='oh'?vowel:lipsU;
   const openFace=name==='surprised'||name==='happy';
   const freeMouth=openFace?1-.50*strength:1-rounding;
-  set('aa',freeMouth*(1-carryU)**2*Math.max(state.mouth||0,.49*yawn));
+  set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
 }
 
 // VRoid supplies the mouth part of each full-face pose separately. During

@@ -61,7 +61,7 @@ def main():
         """Before speaking, direct 1–3 emotional beats for one reply in increasing time order.
         This controls motion only. Pair amused with a brief voiced laugh in the reply, smile with a soft smile, pleased with full joy.
         Choose them from your intent. Use 0 for its opening, or delay the first beat for a neutral opening.
-        Use ou for a drawn-out U, followed by oops at 1.05 s for a sheepish admission. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
+        Use ou for a drawn-out U, followed by oops at 0.4 s for a sheepish admission. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
         Supply the current chat ID when available. New direction replaces any previous unplayed beats."""
         return call_avatar("reply",cues=[cue.model_dump() for cue in cues],
                            thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))
