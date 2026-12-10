@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 from typing import Literal
@@ -34,7 +35,24 @@ async def wait_reminder(thread_id,ident):
         await asyncio.sleep(min(2,max(.05,result["due"]-time.time()),deadline-time.monotonic()))
 
 
+def ensure_desktop():
+    """One idempotent start on plugin connection, never on every utterance."""
+    unit = 'runa-desktop.service'
+    config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
+    if not (config/'systemd/user'/unit).is_file():
+        return
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        return
+    try:
+        subprocess.run(['systemctl', '--user', '--no-block', 'start', unit],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       check=True, timeout=2)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print('Runa desktop startup failed:', exc, file=sys.stderr)
+
+
 def main():
+    ensure_desktop()
     sys.path.insert(0,str(Path.home()/".local/share/runa-codex/mcp-runtime"))
     from mcp.server.fastmcp import FastMCP
     from pydantic import BaseModel, Field
@@ -58,10 +76,10 @@ def main():
 
     @server.tool()
     def express_reply(cues:list[EmotionalBeat], thread_id:str|None=None) -> dict:
-        """Before speaking, direct 1–3 emotional beats for one reply in increasing time order.
+        """Before speaking, direct 1–4 emotional beats for one reply in increasing time order.
         This controls motion only. Pair amused with a brief voiced laugh in the reply, smile with a soft smile, pleased with full joy.
         Choose them from your intent. Use 0 for its opening, or delay the first beat for a neutral opening.
-        Use ou for a drawn-out U, followed by oops at 0.4 s for a sheepish admission. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
+        Use ou for a drawn-out U, followed by oops 0.4 s later for a sheepish admission. Direct both pairs for a repeat in one reply. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
         Supply the current chat ID when available. New direction replaces any previous unplayed beats."""
         return call_avatar("reply",cues=[cue.model_dump() for cue in cues],
                            thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))

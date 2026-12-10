@@ -141,8 +141,8 @@ class AvatarControl:
             if not app.prefs.get("chat_gestures",True):
                 return {"ok":False,"reason":"Conversation gestures disabled"}
             cues=request.get("cues")
-            if not isinstance(cues,list) or not 1<=len(cues)<=3:
-                raise ValueError("Expected one to three emotional beats")
+            if not isinstance(cues,list) or not 1<=len(cues)<=4:
+                raise ValueError("Expected one to four emotional beats")
             plan=[]
             for cue in cues:
                 if not isinstance(cue,dict):raise ValueError("Expected a cue object")

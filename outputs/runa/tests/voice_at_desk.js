@@ -31,7 +31,7 @@ async function checkDesk(seated,side){
   await setup(window,doc,async()=>avatar,()=>({}),()=>{},f=>{next=f;},{now:()=>now});
   check(!error,error);
   const api=window.runa;
-  const step=(level=0)=>{now+=40;api.audio(level);next(now);};
+  const step=(level=0,u=false)=>{now+=40;api.audio(level,u);next(now);};
   api.work('code','room',side);
   for(let i=0;i<80;i++)step();
   const desk=frame.terminal,board=frame.keyboard;
@@ -81,6 +81,24 @@ async function checkDesk(seated,side){
     if(i===3)check(!values.ou && values.aa>.85 && values.sad<.25,'first word moves lips before Sad settles');
   }
   check(!values.ou && values.sad===1 && values.aa>.8,'regular speech resumes after the blend');
+  // Repeat while the previous Sad gesture is still on screen.
+  api.expression('ou',.4);
+  for(let i=0;i<10;i++)step(.5);
+  applyFace(face,state);
+  check(values.ou===1 && !values.aa && !values.sad && !state.carryU,'second U starts cleanly');
+  api.expression('oops');
+  for(let i=0;i<15;i++)step(.5);
+  applyFace(face,state);
+  check(!values.ou && values.sad===1 && values.aa>.8,'second admission resumes lips');
+  // Acoustic fallback is independent of gesture commands and never resets Sad.
+  for(let n=0;n<2;n++){
+    for(let i=0;i<5;i++)step(.4,true);
+    applyFace(face,state);
+    check(values.sad===1 && values.ou>.99 && values.aa<.01,'audio rounds lips over Sad');
+    for(let i=0;i<3;i++)step(.4);
+    applyFace(face,state);
+    check(values.aa>.9 && values.ou<.02,'next syllable is free');
+  }
   api.expression('ou',1.05);
   for(let i=0;i<6;i++)step(.44);
   for(let i=0;i<4;i++)step(0);
@@ -94,7 +112,26 @@ async function checkDesk(seated,side){
   api.expression('ou',1.05);
   for(let i=0;i<43;i++)step(0);
   check(!state.expressionWeight && !state.carryU,'no stuck lips when the second beat is cancelled');
+  for(let n=0;n<2;n++){
+    for(let i=0;i<6;i++)step(.3,true);
+    applyFace(face,state);
+    check(values.ou>.99 && values.aa<.01 && !state.expressionWeight,'no cue needed');
+    for(let i=0;i<14;i++){now+=40;next(now);}
+    applyFace(face,state);
+    check(!values.ou && !values.aa,'a lost audio stream releases the mouth');
+  }
+  api.expression('oh');
+  for(let i=0;i<9;i++)step(.4,true);
+  applyFace(face,state);
+  check(values.oh===1 && !values.ou && !values.aa,'directed O takes priority over rounding');
+  for(let i=0;i<22;i++)step(.4,true);
+  applyFace(face,state);
+  check(!values.oh && values.ou>.99 && values.aa<.01,'expired O cannot reopen AA over rounded speech');
   api.chatGestures(false);
+  for(let i=0;i<6;i++)step(.4,true);
+  applyFace(face,state);
+  check(!values.ou && values.aa>.9,'disabled reactions retain original speech');
+  for(let i=0;i<12;i++)step();
   for(let i=0;i<5;i++)step(.055/1.55);
   check(state.mouth>.32 && state.mouth<.5,'quiet speech visibly opens lips');
   for(let i=0;i<5;i++)step(.18/1.55);

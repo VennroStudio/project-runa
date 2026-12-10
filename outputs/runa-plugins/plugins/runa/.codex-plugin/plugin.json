@@ -1,6 +1,6 @@
 {
   "name": "runa",
-  "version": "1.6.12",
+  "version": "1.6.13",
   "description": "Runa desktop companion with conversational expressions, voice timing and movement controls",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

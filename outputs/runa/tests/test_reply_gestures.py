@@ -79,8 +79,26 @@ class ReplyGestureTests(unittest.TestCase):
         self.heard(102.06)
         self.assertEqual(self.shown(),['ou','oops'])
 
+    def test_two_admissions_in_one_reply_and_a_new_turn(self):
+        self.cues=[dict(emotion=emotion,at_seconds=t) for t,emotion in
+                   [(0,'ou'),(.4,'oops'),(1.9,'ou'),(2.3,'oops')]]
+        self.assertEqual(self.arm()['beats'],4)
+        for t in (101,101.41,102,102.91,103.31):
+            self.heard(t)
+        self.assertEqual(self.shown(),['ou','oops']*2)
+        calls=self.app.voice_expression.call_args_list
+        self.assertAlmostEqual(calls[0].args[2],.4)
+        self.assertAlmostEqual(calls[2].args[2],.39)
+        self.cues=self.cues[:2]
+        self.arm()
+        self.heard(103.38)  # tail of the previous reply
+        self.heard(104); self.heard(104.41)
+        self.assertEqual(self.shown(),['ou','oops']*3)
+
     def test_invalid_reply_preserves_previous(self):
         self.arm()
+        with self.assertRaises(ValueError):
+            self.ctrl.command({'op':'reply','cues':[dict(emotion='sad',at_seconds=i) for i in range(5)]})
         for bad in ([], self.cues[::-1], [{'emotion':'unknown_emotion','at_seconds':0}], [{'emotion':'sad','at_seconds':float('nan')}], [{'emotion':'sad','at_seconds':True}]):
             with self.assertRaises(ValueError): self.ctrl.command({'op':'reply','cues':bad})
         self.heard(101)

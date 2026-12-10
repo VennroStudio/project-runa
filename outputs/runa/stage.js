@@ -74,6 +74,7 @@ async function init() {
   let volume=0, gain=1.55, heard=0, targetX=0, targetY=0, previous=performance.now();
   let lastVoice=-Infinity,chatGestures=true,deskAttention=false;
   let cue=null, cueStart=0, outcome=null, outcomeStart=0, propResult=false;
+  let roundedAudio=false, heardU=0;
   let uRelease=.79, carryU=0, uSpeechStart=null, releaseLipsAt=Infinity;
   let entry=null;
 
@@ -116,7 +117,13 @@ async function init() {
     if(uSpeechStart!==null && now-uSpeechStart>=180 && now-lastVoice>=55)
       releaseLipsAt=Math.min(releaseLipsAt,now-55);
     const heldU=cue==='ou'?strength:state.carryU;
-    state.ouWeight=heldU*(1-smooth((now-releaseLipsAt)/110));
+    // Playback rounds just the lips, even on an undirected reply. Keep the
+    // authored O and the initial U in charge. Expire stale audio on stream loss.
+    const round=now-heard<95 && level>.015 ? Number(roundedAudio) : 0;
+    heardU+=(round-heardU)*(1-Math.exp(-dt*(round>heardU?48:37)));
+    if(heardU<.01)heardU=0;
+    const spokenU=chatGestures && !(cue==='oh' && strength>0) ? heardU : 0;
+    state.ouWeight=Math.max(heldU*(1-smooth((now-releaseLipsAt)/110)),spokenU);
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
     const reaction=cue && cue!=='hair' && cue!=='glance'
@@ -304,7 +311,7 @@ async function init() {
       }
     },
     gaze(x,y){targetX=x;targetY=y;},
-    audio(level){volume=level;heard=performance.now();},
+    audio(level,rounded=false){volume=level;roundedAudio=rounded;heard=performance.now();},
     gain(value){gain=value;},
     chatGestures(enabled){chatGestures=enabled;if(!enabled){cue=null;carryU=0;}},
     expression(value,joinAfter){

@@ -518,8 +518,8 @@ class Companion(Gtk.Application):
         elif kind=="error":self.status=str(data)
         print(kind,json.dumps(data,ensure_ascii=False),flush=True)
 
-    def enqueue(self,kind,value):
-        GLib.idle_add(self.js,kind,value)
+    def enqueue(self,kind,*args):
+        GLib.idle_add(self.js,kind,*args)
 
     def walk_frame(self, _widget, _clock):
         if self.ready and self.layout:

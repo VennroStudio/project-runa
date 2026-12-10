@@ -81,9 +81,9 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
   // Keep A out of the vowel attack, then follow the voice independently
   // of the remaining eye/head transition.
   const rounding=cue==='ou' && state.gestureAge<.065 && face.getExpression('ou')?1
-    :cue==='oh'?vowel:lipsU;
+    :Math.max(cue==='oh'?vowel:0,lipsU);
   const openFace=name==='surprised'||name==='happy';
-  const freeMouth=openFace?1-.50*strength:1-rounding;
+  const freeMouth=(openFace?1-.50*strength:1)*(1-rounding);
   set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
 }
 
@@ -697,7 +697,7 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       renderer.render(scene,camera);
       // Report only after a frame with the selected expression has been drawn.
       const face=vrm.expressionManager;
-      const current=face && state.expressionWeight>.01
+      const current=face && (state.expressionWeight>.01 || state.ouWeight>.9)
         ? ['oh','ou','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
         : null;
       if(current!==renderedFace){
