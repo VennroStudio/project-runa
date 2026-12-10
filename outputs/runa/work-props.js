@@ -867,7 +867,9 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
           const hold=Math.min(dt,Math.max(0,1.12-ideaTime));
           ideaTime+=dt;dt-=hold;
         }
-        const stowRate=active==='code'?2.4:active==='think'?1.20:1.35;
+        // A stop can arrive with the index overhead. Give the arm the same
+        // time to settle as a return in the pointing loop (about 0.85 s).
+        const stowRate=active==='computer'?.55:active==='code'?2.4:active==='think'?1.20:1.35;
         const spent=Math.min(dt,time/stowRate);time-=spent*stowRate;
         if(time<=.00001){
           dt-=spent;

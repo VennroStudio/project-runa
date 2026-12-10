@@ -5,6 +5,6 @@ Runa is an animated desktop companion for Codex on Linux. She walks between moni
 - [Desktop app and runtime notes](outputs/runa/README.md)
 - [Codex plugin and MCP server](outputs/runa-plugins/plugins/runa)
 
-Supply your own humanoid VRM 1.0 at `outputs/runa/assets/runa.vrm` for the default avatar. The personal avatar is stored locally.
+The project avatar is named **Runa**. To use your own humanoid VRM 1.0, open **Runa Settings… → Choose VRM 1.0 Model…**. For a local default, place the model at `outputs/runa/assets/runa.vrm`. The app reads the display name from the model's VRM metadata. The personal avatar is stored locally.
 
 Run the Python tests from the repository root with `/usr/bin/python3 -m unittest discover -s outputs/runa/tests`.

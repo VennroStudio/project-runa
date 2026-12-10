@@ -157,5 +157,17 @@ print('Verified seated and standing work finishes with either portal orientation
     if(Math.abs(look.x)<1e-6)check(left.weight<1e-4 && right.weight<1e-4,'both arms return to their standing pose');
   }
   check(states.slice(0,9).join(',')==='center,left,center,right,center,left,center,right,center','left-first sequence repeats smoothly');
+  let raised=false;
+  for(let i=0;i<130 && !raised;i++)raised=conductor.update(.05,true,null,0,null).right.weight>.99;
+  check(raised,'right index reaches its high pose before stopping');
+  conductor.set(null);
+  let previous=1;
+  for(let i=0;i<24;i++){
+    const frame=conductor.update(.05,true,null,0,null);
+    const weight=frame?frame.right.weight*frame.weight:0;
+    check(weight<=previous+.001 && previous-weight<.12,'raised hand eases down when the scene ends');
+    previous=weight;
+  }
+  check(previous===0,'right hand returns fully to rest');
   conductor.dispose();
 }

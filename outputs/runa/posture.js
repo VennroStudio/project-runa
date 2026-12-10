@@ -295,7 +295,11 @@ function createPosture(T, vrm, bones, height) {
         pole.set(s*.33,-.46,-.89);
       }else{
         const sway=Math.sin(elapsed*1.35+s*.32), breath=Math.sin(elapsed*1.05);
-        wrist.set(s*(.29+.014*breath),-1,.15+.052*sway*s).normalize()
+        // Start and finish the right pointing arc just clear of the skirt.
+        // Offset the direction before normalizing so the elbow keeps its bend.
+        const hemClearance=workFrame?.kind==='computer' && s<0
+          ? .10*workFrame.weight*(1-seated) : 0;
+        wrist.set(s*(.29+.014*breath+hemClearance),-1,.15+.052*sway*s+hemClearance).normalize()
           .multiplyScalar((arm.upperLen+arm.lowerLen)*.982).add(shoulder);
         // Plant the right hand first; bring the left across its back.
         // Leave room ahead of each wrist for the palm and fingertips.
