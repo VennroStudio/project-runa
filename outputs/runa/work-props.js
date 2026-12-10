@@ -802,14 +802,16 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       const extension=(s>0)===leftTurn?reach:0;
       h.weight=1;
       h.pad=0;
-      h.wrist.set(s*(.139+.125*extension),-.012+.068*extension,.125+.042*extension);
-      h.facing.set(s*(.06+.85*extension),.06+.07*extension,.98-.47*extension).normalize();
-      h.thumb.set(-s*.45,.80,-.22).normalize();
+      h.wrist.set(s*(.126+.037*extension),-.039+.093*extension,.108+.209*extension);
+      h.facing.set(s*(.035+.16*extension),.98-.87*extension,.13+.84*extension).normalize();
+      h.thumb.set(-s*.89,.13,.16).normalize();
       h.curl=.83;
       h.point=1;
     }
     const head=vrm.scene.worldToLocal(bones.head.getWorldPosition(temp));
-    frame.look.set((leftTurn?1:-1)*.23*reach,(head.y-anchor.y)/(height*scale),.44);
+    const pointing=leftTurn?frame.left:frame.right;
+    const eyeLevel=(head.y-anchor.y)/(height*scale);
+    frame.look.set(pointing.wrist.x*reach,mix(eyeLevel,pointing.wrist.y+.035,reach),.44);
   }
   function matchesRequest(){
     return active===requested && side===(requested==='computer'?1:requestedSide) &&
