@@ -11,6 +11,30 @@ from work_scenes import WorkScenes
 
 
 class Results(unittest.TestCase):
+    def test_viewer_file_uri_arrives_after_the_wrapper(self):
+        from work_events import _side_detail
+        self.event("room", "item_completed", "t",
+                   item=dict(type="ImageView", id="v", path="file:///tmp/%D0%9E%20%2B%201.png"))
+        token="room/item:v/inspect_image"
+        self.assertEqual(self.events, [("inspect_image",token,True,None),
+            ("side_detail",token,False,{"path":"/tmp/О + 1.png"}),
+            ("inspect_image",token,False,None)])
+        for uri in ("file://remote/path.png","file:///tmp/a%00.png","file:photo.png","https://host/a.png"):
+            self.assertFalse(_side_detail("inspect_image",dict(path=uri)))
+        raw="/tmp/%20+1.png"
+        self.assertEqual(_side_detail("inspect_image",dict(path=raw)),dict(path=raw))
+
+    def test_inspected_image_remains_on_the_desk_after_instant_view(self):
+        s=WorkScenes(Mock(ready=True))
+        with patch("work_scenes.time.monotonic",return_value=10):
+            s.event("inspect_image","room/view",True)
+            s.event("side_detail","room/view",False,{"path":"/tmp/photo.png"})
+            s.event("inspect_image","room/view",False)
+            s.operating("inspect_image")
+            self.assertEqual(s.preferred(17)[0],"inspect_image")
+            self.assertEqual(s.side_screens(17),(("inspect_image",{"path":"/tmp/photo.png"}),))
+            self.assertIsNone(s.preferred(19)[0])
+
     def test_folder_prefix_and_pipe_preserve_the_action_without_exposing_queries(self):
         from work_events import _shell_caption
         for command, label in [

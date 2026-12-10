@@ -56,13 +56,12 @@ for(const seated of [0,1])for(const side of [-1,1]){
     const f=props.update(.05,true,null,seated,null,age);
     check(f.keyboard.visible && f.terminal.visible,'thinking keeps both typing props');
     if(age>=.70 && age<=.90){
-      check(f.marks.slice(0,3).every(v=>v>.99) && !f.marks[3],'three questions during typing');
+      check(!('marks' in f),'thinking uses only gaze and hands');
       check(f.typingGlance>.55 && Math.max(f.left.tap,f.right.tap)<.02,'raises gaze and pauses both hands');
     }
     if(age>1.65 && f.typingGlance<.05 && f[hand].tap>.85)tappedAgain=true;
   }
   check(tappedAgain,'typing resumes during a sustained thought');
-  check(frame().marks.every(v=>v===0),'ending thought clears the marks');
   props.set(null);advance();props.set('paint','test',side);
   for(let i=0;i<166;i++)frame();
   const brush=scene.getObjectByName('Paintbrush'),cloth=scene.getObjectByName('Folded wiping cloth');

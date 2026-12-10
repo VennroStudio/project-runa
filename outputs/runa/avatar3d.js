@@ -40,6 +40,45 @@ function createIdleMotion(random=Math.random){
   };
 }
 
+// Choose a single authored expression. Only its intensity changes during
+// a cue. Mouth shapes and eyelids are independent controls in the same VRM.
+const cueFaces = Object.freeze({
+  smile:'relaxed', relaxed:'relaxed', pleased:'happy', amused:'happy',
+  sad:'sad', oops:'sad', annoyed:'angry', surprised:'surprised',
+  startled:'surprised', neutral:'neutral', wink_left:'neutral', wink_right:'neutral'
+});
+const modelFaces = ['neutral','relaxed','happy','angry','sad','surprised'];
+function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
+  const cue=state.gesture;
+  let name=cueFaces[cue], strength=state.expressionWeight||0;
+  // VRoid's O is a standalone vowel with the resting eyes and brows.
+  const vowel=cue==='oh' && face.getExpression('oh')?strength:0;
+  if(vowel)name='oh';
+  if(cue==='amused')strength=Math.max(state.laugh||0,state.smile||0);
+  if(!name || !strength){
+    strength=Math.max(anger,idea,joy);
+    name=!strength?'neutral':strength===anger?'angry':strength===idea?'surprised':'happy';
+  }
+  if(!face.getExpression(name))name='neutral';
+  if(name==='neutral')strength=1;
+  const set=(key,value)=>{
+    if(face.getExpression(key))face.setValue(key,Number.isFinite(value)?Math.max(0,Math.min(1,value)):0);
+  };
+  for(const key of modelFaces)set(key,key===name?strength:0);
+  const wink=state.wink||0;
+  const blink=Math.max(state.blink||0,.91*doze,.74*yawn)*(1-wink);
+  const paired=face.getExpression('blink')?0:blink;
+  const separate=face.getExpression('blinkLeft') && face.getExpression('blinkRight');
+  const freeEyes=name==='happy'||name==='surprised'||name==='oh'?1-strength:1;
+  set('blink',freeEyes*Math.max(blink,separate?0:wink));
+  set('blinkLeft',freeEyes*(paired+(cue==='wink_left'?wink:0)));
+  set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
+  // Release O back to the live voice level without doubling the mouth.
+  set('oh',vowel);
+  const freeMouth=name==='surprised'||name==='happy'?1-strength:1-vowel;
+  set('aa',freeMouth*Math.max(state.mouth||0,.49*yawn));
+}
+
 async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getElementById('avatar3d'), send=notify) {
   const T = Runa3D;
   // WebKit supports XMLHttpRequest for local desktop assets.
@@ -135,13 +174,12 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
   const dance=createDance(T,vrm,bones,height,{dance:danceTurn,dance_swing:danceSwing});
   const clearDanceArms=createDanceContact(T,vrm,bones,height);
   const arms=createPosture(T,vrm,bones,height);
-  const crownHeight=bounds.max.y-bonePosition('head').y;
   props=createWorkProps(T,vrm,bones,height);
   profile.sweeps=captureWorkSweeps(T,vrm,bones,height,props);
   props.dispose();
   props=createWorkProps(T,vrm,bones,height,camera);
   const aim={x:0,y:0};
-  let artPose=null,lastMarks=null;
+  let artPose=null, renderedFace=null;
   const corners=workstationCorners(T);
   const projectWorkstation=createWorkstationProjection(T,camera,corners);
   workCards=createWorkCardMeshes(T,scene,corners);
@@ -425,7 +463,6 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     const watchBrush=workFrame?.brushAttention||0;
     const emotionWeight=state.expressionWeight||0;
     const sadness=state.gesture==='sad'?emotionWeight:0;
-    const surprise=state.gesture==='surprised'?emotionWeight:0;
     const calm=state.gesture==='relaxed'?emotionWeight:0;
     const thinkingTilt=workFrame && state.thoughtOverlay>0
       ? .048*ramp(state.thoughtOverlay,0,.7)*(.8+.2*Math.cos(state.thoughtOverlay*1.6)) : 0;
@@ -446,22 +483,10 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
     }
     const face=vrm.expressionManager;
     if(face){
-      const blink=Math.max(state.blink,.45*tuck,.91*doze,.74*yawn);
-      if(face.getExpression('blink')) face.setValue('blink',blink);
-      else {
-        if(face.getExpression('blinkLeft'))face.setValue('blinkLeft',blink);
-        if(face.getExpression('blinkRight'))face.setValue('blinkRight',blink);
-      }
-      const oh=face.getExpression('oh')?'oh':'ou';
-      const rounded=face.getExpression(oh) && state.gesture==='surprised'
-        ? 1-ramp(state.gestureAge,.24,.47):0;
-      if(face.getExpression('aa'))face.setValue('aa',Math.max(state.mouth*(1-rounded),.49*yawn));
-      if(face.getExpression(oh))face.setValue(oh,Math.max(Math.min(.88,state.mouth*1.65)*rounded,(workFrame?.surprise||0)*.42*(1-ramp(state.mouth,.01,.10))));
-      if(face.getExpression('happy'))face.setValue('happy',Math.max(state.smile,.19*discovery,.40*slip,danceFrame?.weight*.32||0,.67*greetingSmile,.73*clap,.36*relief)*(1-irritation));
-      if(face.getExpression('sad'))face.setValue('sad',.86*sadness+.22*slip);
-      if(face.getExpression('surprised'))face.setValue('surprised',.78*startledPose+.54*surprise);
-      if(face.getExpression('relaxed'))face.setValue('relaxed',.66*calm);
-      if(face.getExpression('angry'))face.setValue('angry',irritation*.8);
+      const joy=Math.max(state.smile||0,state.laugh||0,danceFrame?.weight*.32||0,
+        .67*greetingSmile,.73*clap,.36*relief);
+      const idea=state.speaking?0:workFrame?.surprise||0;
+      applyModelFace(face,state,joy,irritation,idea,doze,yawn);
     }
     if(vrm.lookAt){
       vrm.lookAt.yaw=-14*aside+90*Math.max(-1,Math.min(1,gazeX*.83*(1-Math.abs(idle.eyesX))+.39*idle.eyesX));
@@ -549,21 +574,6 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       layerAnchor.y=(1-handPoint.y)*innerHeight/2;
       state.layerAnchor=layerAnchor;
     }
-    const exclaim=atRest && curiousPose>.025;
-    if(exclaim || (!state.speaking && workFrame?.marks.some(v=>v>.005))){
-      const crown=bonePosition('head');
-      crown.y+=crownHeight;
-      camera.updateMatrixWorld();
-      crown.project(camera);
-      const marks=[Math.round((1+crown.x)*canvas.width/(2*renderer.getPixelRatio())),
-        Math.round((1-crown.y)*canvas.height/(2*renderer.getPixelRatio())),
-        baseHeight||innerHeight,...(exclaim?[0,0,0,curiousPose]:workFrame.marks).map(v=>Math.round(v*100*Number(canvas.style.opacity||1)))];
-      if(!lastMarks || marks.some((value,i)=>value!==lastMarks[i])){
-        send('thoughtMarks',marks);lastMarks=marks;
-      }
-    }else if(lastMarks){
-      send('thoughtMarks',null);lastMarks=null;
-    }
     const offeredSide=play && !workFrame && !fold && !laugh && !brace?(cursor.side || (cursor.x<0?-1:1)):0;
     if(standingWidth){
       const cinemaBounds=measure(dt,mode,pelvisPlane+vrm.scene.position.y,seated,baseHeight||innerHeight,
@@ -647,6 +657,15 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       pose(snapToFloor?0:dt,state,snapToFloor);
       snapToFloor=false;
       renderer.render(scene,camera);
+      // Report only after a frame with the selected expression has been drawn.
+      const face=vrm.expressionManager;
+      const current=face && state.expressionWeight>.01
+        ? ['oh','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
+        : null;
+      if(current!==renderedFace){
+        renderedFace=current;
+        send('renderedFace',current);
+      }
     }
   };
   }catch(error){dispose();throw error;}

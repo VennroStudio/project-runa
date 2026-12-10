@@ -97,10 +97,11 @@ async function init() {
     state.blink=Math.max(0,1-Math.abs(now%4230-2000)/95);
     // Explicit voice cues drive standard VRM controls directly.
     const age=(now-cueStart)/1000;
-    const duration=cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
+    const duration=cue==='oh'?.89:cue==='amused'?1.42:cue==='surprised'?1.85:2.9;
     const phase=Math.min(1,age/duration);
     const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-    const strength=cue?smooth(age/(cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
+    const strength=cue==='oh'?smooth(age/.09)*(1-smooth((age-.58)/.31))
+      :cue?smooth(age/(cue==='surprised'?.17:.38))*(1-smooth((age-duration+.85)/.85)):0;
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
     const reaction=cue && cue!=='hair' && cue!=='glance'
@@ -118,10 +119,11 @@ async function init() {
     state.chuckle=state.laugh*Math.sin(Math.PI*2*laughPhase)**2*(1-.32*laughPhase);
     const grin=cue==='amused'?.62*smooth(age/.16)*(1-smooth((age-.60)/.82)):0;
     state.smile=Math.max(cue==='pleased'?strength*.79:state.laugh*.86,grin,outcome==='success'?.22*resultWeight:0);
-    state.blink=Math.max(state.blink,.55*state.laugh+.20*state.chuckle);
     state.workFinish=propResult && now-outcomeStart<2150
       ? {value:outcome,age:(now-outcomeStart)/1000} : null;
     state.expressionWeight=strength;
+    state.wink=cue==='wink_left'||cue==='wink_right'
+      ? smooth(age/.14)*(1-smooth((age-.35)/.22)):0;
     state.gesture=cue;
     state.gestureAge=(now-cueStart)/1000;
     if(entry?.walking){
@@ -229,7 +231,6 @@ async function init() {
     const next=pending;
     pending=null;
     next.active=true;
-    notify('thoughtMarks',null);
     if(next.bounds)notify('avatarBounds',next.bounds);
     for(const [kind,data] of next.events)notify(kind,data);
     next.events=null;
@@ -292,7 +293,7 @@ async function init() {
     gain(value){gain=value;},
     chatGestures(enabled){chatGestures=enabled;if(!enabled)cue=null;},
     expression(value){
-      if(['agree','pleased','amused','annoyed','sad','surprised','oops','startled','relaxed','hair','glance'].includes(value)){
+      if(['agree','pleased','amused','annoyed','sad','surprised','oh','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
         cue=value;cueStart=performance.now();
       }
     },

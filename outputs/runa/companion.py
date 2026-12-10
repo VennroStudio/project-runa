@@ -23,7 +23,6 @@ from desktop_geometry import CursorGesture, EwmhDesktop, WindowStack, place_acti
 from render_commands import RenderCommands
 from model_selection import ModelSelection
 from avatar_control import AvatarControl
-from thought_marks import ThoughtMarks
 from work_displays import WorkDisplays
 from playful_exit import PlayfulExit
 from work_scenes import WorkScenes
@@ -74,7 +73,6 @@ class Companion(Gtk.Application):
         self.work_compact=False
         self.render_commands=RenderCommands()
         self.render_scheduled=False
-        self.thought_marks=None
         self.work_displays=None
         self.workstation_projection=None
         self.desk_attention=False
@@ -171,7 +169,6 @@ class Companion(Gtk.Application):
         screen=w.get_screen()
         screen.connect("monitors-changed",lambda *_:self.place_at_home())
         self.place_at_home(startup=True)
-        self.thought_marks=ThoughtMarks(w,ROOT/"assets",ignore_pointer)
         self.work_displays=WorkDisplays(w,ignore_pointer,lambda *args:self.js("workCard",*args))
         w.show_all()
         native=w.get_window()
@@ -205,7 +202,6 @@ class Companion(Gtk.Application):
         self.entry_prepared=False
         self.entry_started=False
         self.entry_after=now+.28
-        self.thought_marks.hide()
         self.work_displays.hide()
         self.window.set_opacity(0)
         self.walk.reset(now)
@@ -299,10 +295,8 @@ class Companion(Gtk.Application):
         elif abs(dest-x)>1:
             side,_,self.work_compact=place_action((x,y),w,sweep,area,(x,x),obstacles)
         canvas_height=self.window.get_size()[1]
-        # Thought marks have their own transparent window and can legitimately
-        # sit above the avatar's WebGL surface.
         l,t,r,b=sweep
-        if l < -1 or r>w+1 or b>canvas_height+1 or (t < -1 and kind!="think"):
+        if l < -1 or r>w+1 or b>canvas_height+1 or t < -1:
             self.work_compact=True
         return side
 
@@ -484,11 +478,11 @@ class Companion(Gtk.Application):
         if kind=="workstationProjection":
             self.workstation_projection=data
             return
+        if kind=="renderedFace":
+            self.rendered_face=data
+            return
         if kind=="deskAttention":
             self.desk_attention=bool(data)
-            return
-        if kind=="thoughtMarks":
-            if not self.workspace_entry and not self.playful_exit.phase:self.thought_marks.draw(data)
             return
         if kind in ("entryPrepared","entryFinished"):
             if self.workspace_entry and data==self.workspace_serial:
@@ -561,7 +555,6 @@ class Companion(Gtk.Application):
             if self.areas()!=self.layout:self.place_at_home()
         if self.playful_exit.phase:
             self.work_displays.hide()
-            self.thought_marks.hide()
             return True
         self.activities.update(now)
         cards = self.activities.side_screens(now)
@@ -640,7 +633,6 @@ class Companion(Gtk.Application):
         if self.cinema_watch:self.cinema_watch.close()
         if self.walk.window_stack:self.walk.window_stack.close()
         if self.work_displays:self.work_displays.close()
-        if self.thought_marks:self.thought_marks.close()
         if self.tray:self.tray.close()
         Gtk.Application.do_shutdown(self)
 

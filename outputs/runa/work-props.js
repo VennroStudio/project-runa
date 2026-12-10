@@ -491,7 +491,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
   root.add(book,lens,board,readout,portal,canvas,brush,flash,photo,departingSpark);
 
   const hand=()=>({wrist:vec(),facing:vec(),thumb:vec(),weight:0,curl:0,point:0,tap:0,pad:0,indexPad:0,fist:0});
-  const frame={marks:[0,0,0,0],kind:null,weight:0,left:hand(),right:hand(),look:vec(),operating:false};
+  const frame={kind:null,weight:0,left:hand(),right:hand(),look:vec(),operating:false};
   const lensHand=hand(), leftHand=frame.left, rightHand=frame.right;
   const portalEntry=new T.Vector3(.213,.018,.105);
   const anchor=vec(),source=vec(),destination=vec(),temp=vec();
@@ -784,11 +784,6 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     const glance=Math.sin(workingTime*.68)*.045*(1-point);
     frame.look.copy(destination).add(temp.set(-.17*(1-point)+glance,.115*(1-point)+.012*Math.sin(workingTime*.93),.27));
     frame.surprise=ramp(ideaTime,.08,.32)*(1-ramp(ideaTime,.67,1.03));
-    const age=t+workingTime;
-    for(let i=0;i<3;i++){
-      frame.marks[i]=ramp(age,.26+i*.29,.52+i*.29)*(1-ramp(ideaTime,0,.24))*lift;
-    }
-    frame.marks[3]=ramp(ideaTime,.11,.39)*(1-ramp(ideaTime,.96,1.32));
   }
   function computer(){
     // Each hand gets a reach, a readable hold and a full return before the next cue.
@@ -913,10 +908,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
       frame.weight=ramp(time,0,active==='computer'?.47:.19);
       book.visible=lens.visible=board.visible=readout.visible=departingSpark.visible=portal.visible=canvas.visible=brush.visible=flash.visible=photo.visible=false;
       frame.left=leftHand;frame.right=rightHand;
-      frame.marks.fill(0);frame.surprise=0;frame.brushAttention=0;frame.screen=0;
-      if(currentRequest && active!=='think' && thoughtAge>0){
-        for(let i=0;i<3;i++)frame.marks[i]=ramp(thoughtAge,i*.23,.24+i*.23);
-      }
+      frame.surprise=0;frame.brushAttention=0;frame.screen=0;
       frame.left.snap=frame.right.snap=0;
       frame.left.indexPad=frame.right.indexPad=frame.left.fist=frame.right.fist=0;
       frame.left.point=frame.right.point=frame.left.tap=frame.right.tap=0;

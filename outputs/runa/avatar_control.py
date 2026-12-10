@@ -13,7 +13,7 @@ from work_scenes import KINDS, OUTCOMES, SEARCH_OUTCOMES
 BUS = "local.vennro.RunaCodex"
 INTERFACE = "local.vennro.Runa.Control"
 PATH = "/local/vennro/Runa"
-EMOTIONS = ("agree","pleased","amused","annoyed","sad","surprised","oops","startled","relaxed")
+EMOTIONS = ("agree","pleased","amused","annoyed","sad","surprised","oh","oops","startled","relaxed","wink_left","wink_right","smile","neutral")
 GESTURES = EMOTIONS + ("glance","hair")
 MOVES = ("walk","jump","sit","dismount","peek","playful_exit","rest",*DANCES)
 XML = f"""<node><interface name="{INTERFACE}"><method name="Call">
@@ -97,6 +97,7 @@ class AvatarControl:
         if op=="list":
             return {"ok":True,"ready":app.ready,"gestures":GESTURES,"movements":MOVES,
                     "looking_up_from_code":app.desk_attention is True,
+                    "rendered_face":getattr(app,"rendered_face",None),
                     "activities":KINDS+OUTCOMES+SEARCH_OUTCOMES,"activity":app.activities.showing,"activity_stage":app.activities.stage,
                     "phase":app.leisure.mode if app.leisure.mode in DANCES and not app.leisure.departing else app.walk.phase,"pose":app.walk.pose,"enabled":app.prefs.get("chat_gestures",True),
                     "pending":self.pending[0][1] if self.pending and self.has_voice_direction() else None,

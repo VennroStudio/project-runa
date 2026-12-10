@@ -203,7 +203,7 @@ class WorkScenes:
         else:
             call = self.calls.pop(token, None)
             if call and call[0] in SIDE_ACTIVITIES and not self.suspended:
-                has_result = call[0] == "paint" and self.side_details.get(token, {}).get("path")
+                has_result = call[0] in ("paint", "inspect_image") and self.side_details.get(token, {}).get("path")
                 self.side_tail[token] = (call[0], now + (8 if has_result else 3.2), call[3])
             if call and call[0]=="think" and self.showing=="think":
                 self.think_until=now+1.15
@@ -245,8 +245,8 @@ class WorkScenes:
         if self.coding:
             return "code", None, next(reversed(self.coding.values()))[0]
         for token, (kind, deadline, owner) in reversed(self.side_tail.items()):
-            if kind == "paint" and now < deadline and self.side_details.get(token, {}).get("path"):
-                return "paint", None, owner
+            if kind in ("paint", "inspect_image") and now < deadline and self.side_details.get(token, {}).get("path"):
+                return kind, None, owner
         if self.recent:
             kind, target, ended, context = self.recent
             if now-ended < (1.3 if kind==self.showing else 4):

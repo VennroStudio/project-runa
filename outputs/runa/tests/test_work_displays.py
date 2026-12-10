@@ -98,7 +98,12 @@ class ProjectedDisplay(unittest.TestCase):
         args = ((100,15,50,30,face), 'image', (0,0,500,500))
         screen.show(('inspect_image', {}), *args)
         screen.set_texture.assert_not_called()
-        source = Path(__file__).resolve().parents[1]/'assets'/'thought-idea.png'
+        import tempfile
+        from PIL import Image
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        source = Path(folder.name)/'preview.png'
+        Image.new('RGB', (48, 32), 'navy').save(source)
         screen.show(('inspect_image', {'path': str(source)}), *args)
         screen.set_texture.assert_not_called()
         until = time.monotonic()+2

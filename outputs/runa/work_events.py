@@ -18,7 +18,7 @@ import sqlite3
 import threading
 import time
 import warnings
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 
 # GJS is shipped by the GNOME desktop. Reflect.parse builds an AST without
@@ -195,8 +195,8 @@ def _wrapped_activity(source, already_coding, default_cwd=None):
     for name, command, cwd in calls:
         if name in _TOOL:
             kinds.add(_TOOL[name])
-            if name == 'view_image' and isinstance(command, str) and Path(command).is_absolute():
-                details['inspect_image'] = {'path': command}
+            if name == 'view_image' and (detail := _side_detail('inspect_image', {'path': command})):
+                details['inspect_image'] = detail
             elif name == 'web__run' and command:
                 details['research'] = {'query': command[:120]}
             if name == 'apply_patch':
@@ -283,7 +283,19 @@ def _side_detail(kind, item, completed=True):
                   for snippet in [str(hit.get('snippet') or '')])
         return {'stage': 'find', **source, 'pattern': pattern, 'matched': matched}
     path = item.get('path') or item.get('savedPath') or item.get('saved_path')
-    return {'path': path} if isinstance(path, str) and Path(path).is_absolute() else {}
+    # ImageView reports a file URI even for a plain local path in the original
+    # tool call. Decode once, without interpreting '+' or '%' in raw paths.
+    if not isinstance(path, str):
+        return {}
+    if path.lower().startswith('file:'):
+        try:
+            uri = urlsplit(path)
+            if uri.netloc.lower() not in ('', 'localhost') or uri.query or uri.fragment:
+                return {}
+            path = unquote(uri.path, errors='strict')
+        except ValueError:
+            return {}
+    return {'path': path} if '\0' not in path and Path(path).is_absolute() else {}
 
 
 def _command_words(argv):
@@ -807,6 +819,10 @@ class _Lifetimes:
             tool = name if name in _TOOL else f'{ns}__{name}'
             kind = _TOOL.get(tool) or ('research' if ns == 'web' and name == 'run' else None)
             kinds = {kind} if kind else set()
+            if kind == 'inspect_image':
+                args = json.loads(p.get('arguments') or '{}')
+                if isinstance(args, dict) and (detail := _side_detail(kind, args)):
+                    details[kind] = detail
             if tool == 'apply_patch':
                 filenames = re.findall(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$', p.get('input') or '', re.M)
                 caption = _file_actions('Editing',filenames) or 'Editing code'
