@@ -119,6 +119,7 @@ class Companion(Gtk.Application):
         if key=="mouth_gain":
             self.js("gain",value)
         elif key=="chat_gestures":
+            if not value:self.control.interrupt_reply()
             self.js("chatGestures",value)
         elif key=="avatar_scale" and self.window:
             self.place_at_home(keep_perch=True)
@@ -236,8 +237,8 @@ class Companion(Gtk.Application):
     def queue_work(self,kind,token,started,target=None):
         GLib.idle_add(self.activities.event,kind,token,started,target)
 
-    def queue_reply_boundary(self,thread,stamp):
-        GLib.idle_add(self.control.interrupt_reply,thread,stamp)
+    def queue_reply_boundary(self,thread,stamp,role):
+        GLib.idle_add(self.control.interrupt_reply,thread,stamp,role)
 
     def queue_laugh(self,source):
         GLib.idle_add(self.voice_expression,"amused",source)

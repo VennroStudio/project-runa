@@ -46,5 +46,17 @@ for(const [gesture,preset,suffix] of [['pleased','happy','Joy'],['surprised','su
   mouth({articulation:0,mouth:0});
   check(weights[1]===0,'restored full expression');
 }
+for(const shape of ['aa','ih','ou','ee','oh']){
+  applyFace(face,{replyFace:shape,blink:1,mouth:.2},1,1,1);
+  check(values[shape]===1 && Object.values(values).filter(v=>v>0).length===1,'native face '+shape);
+  for(const mouth of [0,.49,.85,0]){
+    applyFace(face,{replyFace:shape,replyVoiced:true,mouth,gesture:'surprised',expressionWeight:1},1);
+    check(values[shape]===mouth && !values.surprised && !values.happy && (shape==='aa'||!values.aa),'speak with '+shape);
+  }
+}
+for(const [key,eye] of [['closed','blink'],['closed_left','blinkLeft'],['closed_right','blinkRight']]){
+  applyFace(face,{replyFace:key,mouth:.6,blink:1},1);
+  check(values[eye]===1 && values.blink+values.blinkLeft+values.blinkRight===1 && values.aa===.6,'eyes '+key);
+}
 createMouth(null)({});
 print('Native expressions, O during voice and independent winks passed.');

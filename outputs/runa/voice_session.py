@@ -66,16 +66,19 @@ def follow_voice_session(stop, changed):
 def reply_boundaries(db, after, through):
     # Only role and call boundaries are needed. Never fetch the words.
     return db.execute("""
-        SELECT thread_id,created_at_ms FROM thread_realtime_items
+        SELECT thread_id,created_at_ms,
+               CASE WHEN item_type='realtime_session_closed' THEN 'closed'
+                    ELSE json_extract(item_json,'$.role') END
+        FROM thread_realtime_items
         WHERE rowid>? AND rowid<=? AND
           (item_type='realtime_session_closed' OR
-           (item_type='transcript_segment' AND json_extract(item_json,'$.role')='user'))
+           (item_type='transcript_segment' AND json_extract(item_json,'$.role') IN ('user','assistant')))
         ORDER BY rowid
     """, (after, through))
 
 
 def follow_reply_boundaries(stop, interrupt):
-    """Discard unplayed beats when a person takes over or the call closes."""
+    """Report completed messages and closed calls in their original order."""
     cursor=None
     while not stop.is_set():
         try:
@@ -83,8 +86,8 @@ def follow_reply_boundaries(stop, interrupt):
                 while not stop.is_set():
                     high=db.execute("SELECT coalesce(max(rowid),0) FROM thread_realtime_items").fetchone()[0]
                     if cursor is not None and high>cursor:
-                        for thread,stamp in reply_boundaries(db,cursor,high):
-                            interrupt(thread,stamp/1000)
+                        for thread,stamp,role in reply_boundaries(db,cursor,high):
+                            interrupt(thread,stamp/1000,role)
                     cursor=high
                     stop.wait(.15)
         except sqlite3.Error:

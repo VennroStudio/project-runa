@@ -75,11 +75,21 @@ def main():
         return call_avatar("gesture",name=name,timing=timing)
 
     @server.tool()
+    def set_reply_face(name:Literal["neutral","smile","pleased","sad","annoyed","surprised","relaxed","closed","closed_left","closed_right","oh","ou","aa","ih","ee","happy","angry","smiling"],
+                       thread_id:str|None=None) -> dict:
+        """Select one face before speaking. It lasts through pauses until the message ends.
+        Use neutral for conversation, smile for thanks, sad for mistakes or failures.
+        Use oh for mild surprise with calm eyes, surprised for wide-eyed surprise.
+        Smiling, happy, angry, closed, closed_left, closed_right and all five VRoid
+        vowel shapes (aa, ih, ou, ee, oh) are selectable. No spoken cue or timer is needed."""
+        return call_avatar("reply_face",name=name,thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))
+
+    @server.tool()
     def express_reply(cues:list[EmotionalBeat], thread_id:str|None=None) -> dict:
-        """Before speaking, direct 1–4 emotional beats for one reply in increasing time order.
+        """For explicit gesture sequences only, direct 1–4 beats in increasing time order. Prefer set_reply_face for speech.
         This controls motion only. Pair amused with a brief voiced laugh in the reply, smile with a soft smile, pleased with full joy.
         Choose them from your intent. Use 0 for its opening, or delay the first beat for a neutral opening.
-        Use ou for a drawn-out U, followed by oops 0.4 s later for a sheepish admission. Direct both pairs for a repeat in one reply. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
+        Use ou only for an explicitly requested vowel. A single face at zero selects it for the message. Use oh for the voiced O vowel by itself, surprised for wide-eyed surprise, oops for sheepish mistakes, startled only for fright.
         Supply the current chat ID when available. New direction replaces any previous unplayed beats."""
         return call_avatar("reply",cues=[cue.model_dump() for cue in cues],
                            thread_id=thread_id or os.environ.get("CODEX_THREAD_ID"))

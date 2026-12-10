@@ -47,7 +47,37 @@ class ReplyGestureTests(unittest.TestCase):
         self.ctrl.command({'op':'configure','enabled':True})
         self.arm(); self.cues=[dict(emotion='sad',at_seconds=0)]; self.arm()
         self.heard(120); self.heard(121.1)
-        self.assertEqual(self.shown(),['surprised','sad'])
+        self.assertEqual(self.shown(),['surprised'])
+        self.app.js.assert_called_once_with('replyFace','sad')
+        self.assertEqual(self.ctrl.reply_face,'sad')
+
+    def test_face_is_selected_before_audio_and_lasts_to_the_message_boundary(self):
+        self.ctrl.command(dict(op='reply_face',name='sad',thread_id='one'))
+        self.app.js.assert_called_once_with('replyFace','sad')
+        stamp=self.ctrl.armed_at
+        self.ctrl.interrupt_reply('one',stamp+1,'assistant')  # previous reply
+        self.heard(118); self.heard(132,0); self.heard(147)
+        self.ctrl.interrupt_reply('two',stamp+3,'assistant')
+        self.ctrl.interrupt_reply('one',stamp-1,'user')
+        self.assertTrue(self.ctrl.has_voice_direction())
+        self.assertEqual(self.ctrl.reply_face,'sad')
+        self.assertEqual(self.app.js.call_count,1)
+        self.ctrl.interrupt_reply('one',stamp+50,'assistant')
+        self.app.js.assert_called_with('replyFace',None)
+        self.assertFalse(self.ctrl.has_voice_direction())
+
+    def test_face_replacement_interruption_and_mute(self):
+        for role in ('user','closed'):
+            self.ctrl.command(dict(op='reply_face',name='smile'))
+            self.ctrl.interrupt_reply(role=role)
+            self.assertIsNone(self.ctrl.reply_face)
+        self.ctrl.command(dict(op='reply_face',name='sad'))
+        self.ctrl.command(dict(op='reply_face',name='neutral'))
+        self.assertEqual(self.ctrl.reply_face,'neutral')
+        self.ctrl.command(dict(op='configure',enabled=False))
+        self.assertIsNone(self.ctrl.reply_face)
+        self.assertFalse(self.ctrl.command(dict(op='reply_face',name='sad'))['ok'])
+
 
     def test_next_speaker_does_not_inherit_the_end_after_a_long_silence(self):
         self.arm(); self.heard(101); self.heard(101.1); self.heard(104)

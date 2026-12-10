@@ -31,14 +31,14 @@ class CallBoundaries(unittest.TestCase):
                         (thread,kind,json.dumps({"realtime_session_id":session})))
         self.db.commit()
 
-    def test_only_new_user_turns_and_call_closures_interrupt(self):
+    def test_reply_boundaries_include_role_and_call_closure(self):
         self.db.execute("ALTER TABLE thread_realtime_items ADD COLUMN created_at_ms INTEGER")
         for thread,kind,role,stamp in [('old','transcript_segment','user',10),
                    ('one','transcript_segment','assistant',11),('one','transcript_segment','user',12),
                    ('two','realtime_session_closed',None,13),('two','realtime_session_started',None,14)]:
             self.db.execute("INSERT INTO thread_realtime_items VALUES (NULL,?,?,?,?)",
                             (thread,kind,json.dumps({'role':role}),stamp))
-        self.assertEqual(list(reply_boundaries(self.db,1,5)),[('one',12),('two',13)])
+        self.assertEqual(list(reply_boundaries(self.db,1,5)),[('one',11,'assistant'),('one',12,'user'),('two',13,'closed')])
 
     def test_interleaved_and_superseded_sessions(self):
         for thread,kind,session,expected in [

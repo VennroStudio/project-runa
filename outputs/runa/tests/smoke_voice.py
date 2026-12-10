@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import sqlite3
 import tempfile
 from threading import Thread, Event
 import time
@@ -21,6 +22,11 @@ if not os.environ.get("RUNA_PRIVATE_DISPLAY") or not os.environ.get("DBUS_SESSIO
 private = tempfile.TemporaryDirectory()
 os.environ["XDG_CONFIG_HOME"] = private.name
 sys.path[:0] = [str(ROOT), str(Path.home()/'.local/share/runa-codex/mcp-runtime')]
+os.environ["CODEX_HOME"] = private.name
+history=Path(private.name)/'thread_history_1.sqlite'
+with sqlite3.connect(history) as db:
+    db.execute('CREATE TABLE thread_realtime_items(thread_id TEXT,item_type TEXT,created_at_ms INTEGER,item_json TEXT)')
+db.close()
 import companion as c
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -28,7 +34,7 @@ from test_rounded_vowel import waveform, U, A, RoundedVowel
 
 c.CONFIG.parent.mkdir(exist_ok=True)
 c.CONFIG.write_text(json.dumps(dict(avatar_scale=2,auto_cinema=False,auto_music=False)))
-c.follow_audio = c.follow_work = c.follow_reply_boundaries = lambda *a: None
+c.follow_audio = c.follow_work = lambda *a: None
 c.Tray = lambda *_: SimpleNamespace(close=lambda: None)
 ready = Event()
 frames = []
@@ -89,6 +95,31 @@ async def verify():
                                for f,r in interval(t+.9,t+1.25)),(directed,t,'Sad with speech missing')
             assert any(not r['lipWeight'] and not r['ouWeight'] for _,r in interval(3.4,3.93)), 'mouth stuck'
             print('PASS two U releases, voiced words and closure, directed:',directed,flush=True)
+        for choice,expected in [('oh','oh'),('closed','blink'),('closed_right','blinkRight'),
+                                ('closed_left','blinkLeft'),('smiling','relaxed'),('angry','angry'),
+                                ('happy','happy'),('surprised','surprised'),('neutral','neutral')]:
+            await call('set_reply_face',dict(name=choice,thread_id='test'))
+            await asyncio.sleep(.25)
+            observed=(await call('list_animations',{}))['rendered_face']
+            assert observed==expected,(choice,observed)
+        await call('set_reply_face',dict(name='sad',thread_id='test'))
+        await asyncio.sleep(.4)
+        assert (await call('list_animations',{}))['rendered_face']=='sad'
+        start=time.monotonic()
+        for i in range(170):
+            if i==44:c.GLib.idle_add(app.js,'workResult','success')
+            app.enqueue('audio',0 if 52<=i<115 else .17, i%5==0)
+            c.GLib.idle_add(app.js,'probe')
+            await asyncio.sleep(.04)
+        samples=[(face,r) for stamp,face,r in frames if stamp>=start]
+        assert len(samples)>80 and all(f=='sad' for f,r in samples)
+        assert any(r['lipWeight']>.3 for f,r in samples[-15:]) and any(not r['lipWeight'] for f,r in samples)
+        with sqlite3.connect(history) as db:
+            db.execute("INSERT INTO thread_realtime_items VALUES (?,?,?,?)",('test','transcript_segment',int(time.time()*1000),json.dumps(dict(role='assistant'))))
+        db.close()
+        await asyncio.sleep(.5)
+        assert (await call('list_animations',{}))['reply_face'] is None
+        print('PASS VRoid faces, Sad throughout voice, pause and success, released on message end',len(samples),flush=True)
     success=True
 
 

@@ -339,7 +339,7 @@ class Results(unittest.TestCase):
         from avatar_control import AvatarControl
         control=AvatarControl.__new__(AvatarControl)
         app=control.app=Mock(ready=True)
-        control.pending=control.started=None
+        control.pending=control.started=control.reply_face=None
         app.walk.pose=('still',1)
         for kind in ('research','code','computer','paint','inspect_image','think'):
             self.assertTrue(control.command({'op':'preview','name':kind})['ok'])

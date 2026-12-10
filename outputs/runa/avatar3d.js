@@ -45,18 +45,27 @@ function createIdleMotion(random=Math.random){
 const cueFaces = Object.freeze({
   smile:'relaxed', relaxed:'relaxed', pleased:'happy', amused:'happy',
   sad:'sad', oops:'sad', annoyed:'angry', surprised:'surprised',
+  closed:'neutral', closed_left:'neutral', closed_right:'neutral',
   startled:'surprised', neutral:'neutral', wink_left:'neutral', wink_right:'neutral'
 });
 const modelFaces = ['neutral','relaxed','happy','angry','sad','surprised'];
 function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
-  const cue=state.gesture;
-  let name=cueFaces[cue], strength=state.expressionWeight||0;
+  // The selected VRoid face lasts until the message ends. Transient body
+  // motion, work results and the speech mouth cannot replace it.
+  const held=state.replyFace;
+  const cue=held||state.gesture;
+  const speechShape=held && ['aa','ih','ou','ee','oh'].includes(held) && face.getExpression(held);
+  let name=cueFaces[cue], strength=held?1:(state.expressionWeight||0);
+  if(speechShape)name=held;
   // O and U are standalone VRoid vowels. Keep the resting eyes and
   // brows, including when a result smile is active behind the voice cue.
-  const vowel=(cue==='oh'||cue==='ou') && face.getExpression(cue)?strength:0;
+  const vowel=!held && state.expressionWeight>0 && (cue==='oh'||cue==='ou') && face.getExpression(cue)?strength:0;
   const carryU=state.carryU && face.getExpression('ou')?state.carryU:0;
   if(vowel)name=cue;
-  if(cue==='amused')strength=Math.max(state.laugh||0,state.smile||0);
+  if(!held && cue==='amused')strength=Math.max(state.laugh||0,state.smile||0);
+  if(!held && state.speaking && !strength && !carryU){
+    name='neutral';strength=1;
+  }
   if(!name || (!strength && !carryU)){
     strength=Math.max(anger,idea,joy);
     name=!strength?'neutral':strength===anger?'angry':strength===idea?'surprised':'happy';
@@ -67,20 +76,29 @@ function applyModelFace(face,state,joy=0,anger=0,idea=0,doze=0,yawn=0) {
     if(face.getExpression(key))face.setValue(key,Number.isFinite(value)?Math.max(0,Math.min(1,value)):0);
   };
   for(const key of modelFaces)set(key,key===name?strength:0);
-  const wink=state.wink||0;
-  const blink=Math.max(state.blink||0,.91*doze,.74*yawn)*(1-wink);
+  const wink=held?Number(held==='closed_left'||held==='closed_right'):state.wink||0;
+  const blink=held==='closed'?1:Math.max(state.blink||0,.91*doze,.74*yawn)*(1-wink);
   const paired=face.getExpression('blink')?0:blink;
   const separate=face.getExpression('blinkLeft') && face.getExpression('blinkRight');
-  const freeEyes=name==='happy'||name==='surprised'||vowel?1-strength:1-carryU;
+  const freeEyes=speechShape||name==='happy'||name==='surprised'||vowel?1-strength:1-carryU;
   set('blink',freeEyes*Math.max(blink,separate?0:wink));
-  set('blinkLeft',freeEyes*(paired+(cue==='wink_left'?wink:0)));
-  set('blinkRight',freeEyes*(paired+(cue==='wink_right'?wink:0)));
+  set('blinkLeft',freeEyes*(paired+(cue==='wink_left'||held==='closed_left'?wink:0)));
+  set('blinkRight',freeEyes*(paired+(cue==='wink_right'||held==='closed_right'?wink:0)));
+  set('ih',0);
+  set('ee',0);
+  if(speechShape){
+    // Show the original vowel before voice. Once speaking, articulate with
+    // that same shape, closing on quiet syllables without blending in AA.
+    set('aa',0);set('oh',0);set('ou',0);
+    set(held,state.replyVoiced?state.mouth:1);
+    return;
+  }
   set('oh',cue==='oh'?vowel:0);
-  const lipsU=face.getExpression('ou')?(state.ouWeight??(cue==='ou'?vowel:carryU)):0;
+  const lipsU=!held && face.getExpression('ou')?(state.ouWeight??(cue==='ou'?vowel:carryU)):0;
   set('ou',lipsU);
   // Keep A out of the vowel attack, then follow the voice independently
   // of the remaining eye/head transition.
-  const rounding=cue==='ou' && state.gestureAge<.065 && face.getExpression('ou')?1
+  const rounding=!held && cue==='ou' && state.gestureAge<.065 && face.getExpression('ou')?1
     :Math.max(cue==='oh'?vowel:0,lipsU);
   const openFace=name==='surprised'||name==='happy';
   const freeMouth=(openFace?1-.50*strength:1)*(1-rounding);
@@ -697,8 +715,8 @@ async function loadAvatar3D(modelURL='assets/runa.vrm', canvas=document.getEleme
       renderer.render(scene,camera);
       // Report only after a frame with the selected expression has been drawn.
       const face=vrm.expressionManager;
-      const current=face && (state.expressionWeight>.01 || state.ouWeight>.9)
-        ? ['oh','ou','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
+      const current=face && (state.replyFace || state.expressionWeight>.01 || state.ouWeight>.9)
+        ? ['oh','ou','ih','ee','happy','angry','sad','surprised','relaxed','blinkLeft','blinkRight','blink','neutral','aa'].find(k=>face.getExpression(k) && face.getValue(k)>.9) || null
         : null;
       if(current!==renderedFace){
         renderedFace=current;

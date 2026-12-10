@@ -127,6 +127,22 @@ async function checkDesk(seated,side){
   for(let i=0;i<22;i++)step(.4,true);
   applyFace(face,state);
   check(!values.oh && values.ou>.99 && values.aa<.01,'expired O cannot reopen AA over rounded speech');
+  for(const [faceName,preset] of [['sad','sad'],['smile','relaxed'],['neutral','neutral'],['pleased','happy'],['annoyed','angry'],['surprised','surprised']]){
+    api.replyFace(faceName);
+    for(let i=0;i<440;i++){
+      if(i===210)api.workResult('success');
+      step(i<100 || (i>=250 && i<310)?0:.35, i===180);
+      applyFace(face,state,1,1,1);
+      check(values[preset]===1 && !values.ou && !values.oh,'stable face '+faceName);
+      if(i===218 || i===437)check(values.aa>.4,'speech remains visible');
+      if(i===295)check(!values.aa,'quiet pause retains face but closes mouth');
+    }
+    api.replyFace(null);
+    step(.2);
+    applyFace(face,state,1);
+    check(values.neutral===1,'neutral speech after release');
+  }
+  api.replyFace('sad');
   api.chatGestures(false);
   for(let i=0;i<6;i++)step(.4,true);
   applyFace(face,state);

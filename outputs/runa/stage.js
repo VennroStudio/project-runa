@@ -94,6 +94,7 @@ async function init() {
     // The playback tap is quiet. Expand audible syllables without amplifying
     // the speakers or extending speech detection into the release envelope.
     if(level>.015)lastVoice=now;
+    if(state.replyFace && level>.015)state.replyVoiced=true;
     const target=level>.015?1-Math.exp(-10*(level-.01)):0;
     const rate=target>state.mouth?48:19;
     state.mouth+=(target-state.mouth)*(1-Math.exp(-rate*dt));
@@ -122,7 +123,7 @@ async function init() {
     const round=now-heard<95 && level>.015 ? Number(roundedAudio) : 0;
     heardU+=(round-heardU)*(1-Math.exp(-dt*(round>heardU?48:37)));
     if(heardU<.01)heardU=0;
-    const spokenU=chatGestures && !(cue==='oh' && strength>0) ? heardU : 0;
+    const spokenU=chatGestures && !state.replyFace && !(cue==='oh' && strength>0) ? heardU : 0;
     state.ouWeight=Math.max(heldU*(1-smooth((now-releaseLipsAt)/110)),spokenU);
     // Sustain eye contact through word breaks, then release the desk gently.
     const glance=1-smooth((now-lastVoice-650)/600);
@@ -140,7 +141,7 @@ async function init() {
     state.laugh=cue==='amused'?smooth(age/.12)*(1-smooth((age-.52)/.28)):0;
     state.chuckle=state.laugh*Math.sin(Math.PI*2*laughPhase)**2*(1-.32*laughPhase);
     const grin=cue==='amused'?.62*smooth(age/.16)*(1-smooth((age-.60)/.82)):0;
-    state.smile=Math.max(cue==='pleased'?strength*.79:state.laugh*.86,grin,outcome==='success'?.22*resultWeight:0);
+    state.smile=state.replyFace?0:Math.max(cue==='pleased'?strength*.79:state.laugh*.86,grin,outcome==='success'?.22*resultWeight:0);
     state.workFinish=propResult && now-outcomeStart<2150
       ? {value:outcome,age:(now-outcomeStart)/1000} : null;
     state.expressionWeight=strength;
@@ -313,7 +314,12 @@ async function init() {
     gaze(x,y){targetX=x;targetY=y;},
     audio(level,rounded=false){volume=level;roundedAudio=rounded;heard=performance.now();},
     gain(value){gain=value;},
-    chatGestures(enabled){chatGestures=enabled;if(!enabled){cue=null;carryU=0;}},
+    chatGestures(enabled){chatGestures=enabled;if(!enabled){cue=null;carryU=0;state.replyFace=null;}},
+    replyFace(value){
+      state.replyFace=chatGestures?value:null;
+      state.replyVoiced=false;
+      if(value){cue=null;carryU=0;uSpeechStart=null;releaseLipsAt=Infinity;heardU=0;}
+    },
     expression(value,joinAfter){
       if(['agree','pleased','amused','annoyed','sad','surprised','oh','ou','oops','startled','relaxed','wink_left','wink_right','smile','neutral','hair','glance'].includes(value)){
         // Keep U through brief voice gaps. Never start the next beat without
