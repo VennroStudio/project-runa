@@ -219,6 +219,8 @@ class WorkScenes:
             return chosen[0], chosen[1], chosen[3]
         # Commands and reasoning are interleaved within the same coding turn.
         # Release orphaned sessions too (for example after Codex crashes).
+        if self.recent and self.recent[0]=="computer" and now-self.recent[2]<8:
+            return self.recent[0],self.recent[1],self.recent[3]
         if self.reading:
             return "research",None,next(reversed(self.reading.values()))[0]
         if self.coding:

@@ -496,7 +496,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
   const portalEntry=new T.Vector3(.213,.018,.105);
   const anchor=vec(),source=vec(),destination=vec(),temp=vec();
   const gaze=vec(),pointer=vec(),press=vec();
-  let requested=null,active=null,time=0,clock=0,workingTime=0,pointLeft=.5,ideaTime=0;
+  let requested=null,active=null,time=0,clock=0,workingTime=0,ideaTime=0;
   let heldFinish=null,releaseTime=0;
   let typingGlance=0,typingPause=0,usedPortal=false,sparkTime=0;
   const deskAnchor=vec();
@@ -794,18 +794,21 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
     // Screen right is the character's right when she faces away.
     const x=-Math.max(-1,Math.min(1,target?.x||0)),y=Math.max(-1,Math.min(1,target?.y||0));
     pointer.lerp(temp.set(x,y,0),1-Math.exp(-dt*12));
-    const left=pointer.x>.13?1:pointer.x<-.13?0:Math.round(pointLeft);
-    pointLeft=mix(pointLeft,left,1-Math.exp(-dt*9));
-    // A small cue and release keeps the direction legible even when the
-    // pointer stays put during several computer actions.
-    const cue=Math.sin(Math.min(1,(workingTime%1.65)/.55)*Math.PI)**2;
+    // One hand cues the target while the other carries the returning beat.
+    const beat=workingTime*Math.PI*1.35;
     for(const s of [-1,1]){
       const h=s>0?frame.left:frame.right;
-      h.weight=s>0?pointLeft:1-pointLeft;
+      const phase=beat+(s>0?0:Math.PI*.78);
+      const lift=.5+.5*Math.cos(phase);
+      const sweep=Math.sin(phase);
+      h.weight=1;
       h.pad=0;
-      h.wrist.set(s*(.145+cue*.019)+pointer.x*.095,.040+pointer.y*.105+cue*.014,.118+.022*cue);
-      h.facing.set(pointer.x*1.04+s*.11,pointer.y*.80+.07,.51).normalize();
-      h.thumb.set(-s*.34,.80,-.34).normalize();h.curl=.67;h.point=1;
+      h.wrist.set(s*(.161+.030*sweep)+pointer.x*.065,
+                  .018+.077*lift+pointer.y*.055,.139+.036*lift);
+      h.facing.set(pointer.x*.55+s*(.20+.14*sweep),.12+.40*lift,.74).normalize();
+      h.thumb.set(-s*.34,.80,-.34).normalize();
+      h.curl=.48-.18*lift;
+      h.point=.25+.63*lift;
     }
     frame.look.set(pointer.x*.68,.03+pointer.y*.48,.30);
   }
@@ -880,7 +883,7 @@ function createWorkProps(T,vrm,bones,height,camera=null,{screenActivities=true}=
         root.scale.set(side*height*scale,height*scale,height*scale);
         vrm.scene.add(root);
         if(active==='computer'){
-          pointer.set(-(target?.x||0),target?.y||0,0);pointLeft=pointer.x>0?1:0;
+          pointer.set(-(target?.x||0),target?.y||0,0);
         }
       }
       if(!active)return null;

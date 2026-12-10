@@ -170,13 +170,35 @@ class Constraints(unittest.TestCase):
             with self.subTest(offset=offset):
                 desk=Desktop(constrain=lambda x,y:(x+offset,y))
                 desk.walk.set_work('computer',(96,96))
-                desk.frames(80)
-                self.assertEqual((desk.walk.phase,desk.window.pos),('work_center',(386+offset,752)))
-                self.assertEqual(desk.travel_count('warp_out'),1)
+                desk.frames(240)
+                self.assertEqual((desk.walk.phase,desk.window.pos[1]),('work_center',1504))
+                self.assertAlmostEqual(desk.window.pos[0],386,delta=2*offset)
+                self.assertTrue(desk.travel_count('walk'))
+                self.assertTrue(all(y==1504 for _,y in desk.window.moves))
                 desk.walk.set_work('computer',(1500,850))
-                desk.frames(80)
-                self.assertEqual((desk.walk.phase,desk.window.pos),('work_center',(1886+offset,871)))
-                self.assertEqual(desk.travel_count('warp_out'),2)
+                desk.frames(520)
+                self.assertEqual((desk.walk.phase,desk.window.pos[1]),('work_center',1189))
+                self.assertAlmostEqual(desk.window.pos[0],1886,delta=2*offset)
+                self.assertEqual(desk.travel_count('warp_out'),0)
+                count=len(desk.window.moves)
+                desk.walk.set_work('computer',(1700,920))
+                desk.frames(60)
+                self.assertEqual(len(desk.window.moves),count)
+
+    def test_conductor_steps_down_from_seat_then_walks_to_floor_center(self):
+        desk=Desktop(pos=(130,485))
+        seat=(0,5,-1,900,130,0,LEFT)
+        desk.walk.support=seat
+        desk.walk.ledges=lambda *_:[seat]
+        desk.walk.phase="sit"
+        desk.walk.animate("sit",1)
+        desk.walk.set_work("computer",(200,400))
+        desk.frames(260)
+        self.assertEqual(desk.travel_count("dismount"),1)
+        self.assertEqual(desk.travel_count("warp_out"),0)
+        self.assertGreater(desk.travel_count("walk"),0)
+        self.assertEqual(desk.walk.phase,"work_center")
+        self.assertEqual(desk.window.pos[1],1504)
 
     def test_route_settles_at_clamped_home_without_restarting(self):
         desk=Desktop(constrain=lambda x,y:(min(764,x),y))

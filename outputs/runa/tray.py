@@ -88,7 +88,7 @@ def preferences_window(app):
     model.set_max_width_chars(38)
     grid.attach(model, 0, 7, 2, 1)
     choose = Gtk.Button(label="Choose VRM 1.0 Model…")
-    reset = Gtk.Button(label="Restore Runa")
+    reset = Gtk.Button(label="Restore default model")
     grid.attach(choose, 0, 8, 1, 1)
     grid.attach(reset, 1, 8, 1, 1)
 

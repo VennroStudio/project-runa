@@ -133,3 +133,25 @@ for(const seated of [0,1])for(const side of [-1,1]){
   workstation.dispose();
 }
 print('Verified seated and standing work finishes with either portal orientation.');
+
+{
+  const scene=new T.Scene(),bones={};
+  for(const [name,y] of Object.entries({chest:1,head:1.35,leftLowerLeg:.43,rightLowerLeg:.43})){
+    const joint=new T.Scene();
+    joint.position.y=y;scene.add(joint);bones[name]=joint;
+  }
+  const conductor=createProps(T,{scene},bones,1.6,null,{screenActivities:true});
+  conductor.set('computer','conductor',1);
+  const heights=[[],[]];
+  for(let i=0;i<100;i++){
+    const frame=conductor.update(.05,true,{x:.9,y:.2},0,null);
+    if(!frame?.operating)continue;
+    for(const [index,hand] of [frame.left,frame.right].entries()){
+      check(hand.weight>.9,'both conductor hands are engaged');
+      heights[index].push(hand.wrist.y);
+    }
+    check(frame.left.wrist.x>frame.right.wrist.x,'conducting wrists stay on their own sides');
+  }
+  for(const path of heights)check(Math.max(...path)-Math.min(...path)>.08,'each wrist has a visible beat');
+  check(heights[0].some((y,i)=>Math.abs(y-heights[1][i])>.06),'the hands take different beats');
+}

@@ -245,28 +245,35 @@ class Walk:
         self.work_kind=kind
         self.work_target=tuple(target) if target is not None else None
 
-    def center_for_work(self,x,y,w,h):
+    def approach_conductor_position(self,area,x,y,w,h):
         point=self.work_target or self.pointer or (x+w/2,y+h/2)
-        left,top,width,height=containing(self.app.layout,*point)
-        position=(round(left+(width-w)/2),round(top+(height-h)/2))
-        if not self.support and self.position.reached(position,(x,y)):
+        monitor=containing(self.app.layout,*point)
+        left,top,width,height=monitor
+        center=(round(left+(width-w)/2),top+height-h)
+        if self.position.reached(center,(x,y)):
             self.phase="work_center"
             self.animate("still",self.direction)
-        else:
-            self.phase="work_portal"
-            self.warp_target=position
-            self.animate("warp_out",self.direction)
+            return True
+        if self.phase!="work_walk" or self.destination!=monitor:
+            self.phase="work_walk"
+            self.destination=monitor
+            self.route.clear()
+            self.after_peek.clear()
+            self.resume_route=None
+            floor=area[1]+area[3]-h
+            if abs(y-floor)>1:
+                self.route.append(Jump(x,floor,self.direction))
+            path=monitor_path(self.app.layout,area,monitor)
+            for source,dest in zip(path,path[1:]):
+                before,after,_,_=crossing(source,dest,w,h)
+                self.route.extend(before+after)
+            self.route.append(center)
+        return False
 
     def position_for_work(self,area,x,y,w,h):
         if self.manual_peek:return False
-        if self.phase=="work_center" and self.work_kind!="computer":
-            # The working pose is in the middle of the screen. Descend once,
-            # then hand the grounded figure back to its normal navigation.
+        if self.phase in ("work_walk","work_center") and self.work_kind!="computer":
             self.return_home(area,x,w,h)
-            floor=area[1]+area[3]-h
-            if y!=floor:
-                self.start_jump(Jump(x,floor,self.direction),x,y,h)
-                return True
         if self.work_kind in (None,"think") or self.pose[0]=="peek_hold" or self.phase in ("peek_goodbye","avoid","wait_clear","ledge_step","ledge_slide"):
             return False
         # Typing uses the hands. Keep any route, including the landing and
@@ -287,6 +294,8 @@ class Walk:
         if self.work_kind!="computer" and not self.support:
             if self.phase in ("follow","approach_seam") and y!=area[1]+area[3]-h:
                 return False
+        if self.work_kind=="computer" and not self.support:
+            return self.approach_conductor_position(area,x,y,w,h)
         self.route.clear()
         self.after_peek.clear()
         self.destination=self.resume_route=None
@@ -299,11 +308,8 @@ class Walk:
                 self.animate("sit",self.direction)
             # Continue through support validation and alignment every frame.
             return False
-        if self.work_kind=="computer":
-            self.center_for_work(x,y,w,h)
-        else:
-            self.phase="work_rest"
-            self.animate("still",self.direction)
+        self.phase="work_rest"
+        self.animate("still",self.direction)
         return True
 
     def animate(self,mode,direction):
@@ -356,7 +362,7 @@ class Walk:
                 (self.work_kind not in (None,"think","code") and not self.manual_peek and self.phase in ("rising","rise_to_follow"))):
             self.step_aside=0
             if self.work_kind=="computer":
-                self.center_for_work(*self.app.window.get_position(),*self.app.avatar_size)
+                self.leave_ledge()
             else:
                 self.phase="landing"
                 self.animate("settle",self.direction)
@@ -378,13 +384,7 @@ class Walk:
             else:self.leave_ledge()
         elif kind=="hidden" and self.pose and self.pose[0]=="warp_out":
             self.portal_position=self.warp_target
-            if self.phase=="work_portal" and self.warp_target:
-                self.support=None
-                self.step_aside=self.ledge_shift=0
-                self.phase="work_arrival"
-                self.app.land_on_floor(*self.warp_target)
-                self.warp_target=None
-            elif self.phase=="warp_ledge" and self.support:
+            if self.phase=="warp_ledge" and self.support:
                 self.phase="landing"
                 self.app.set_ledge_canvas(True)
                 self.align_to_ledge()
@@ -406,8 +406,6 @@ class Walk:
                 # has elapsed. The current allocation is the permitted endpoint.
                 self.position.accept(self.portal_position,tuple(self.app.window.get_position()))
                 self.portal_position=None
-            if self.phase=="work_emerging":
-                self.phase="work_center"
             self.animate("still",self.direction)
 
     def align_to_ledge(self):
@@ -840,10 +838,6 @@ class Walk:
         if now<self.social_until and not self.support and self.pose[0]=="still" and not self.work_kind:return
         if self.cursor_engaged and not self.support and self.can_play_with_cursor() and not self.work_kind:
             self.animate("still",self.direction)
-            return
-        if self.phase=="work_arrival":
-            self.phase="work_emerging"
-            self.animate("warp_in",self.direction)
             return
         if self.phase=="seam_arrival":
             self.phase="approach_seam"
