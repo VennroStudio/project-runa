@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Runa</title>
+<style>html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}#avatar3d{position:absolute;inset:0;pointer-events:none}#error{position:absolute;bottom:0;color:white;background:#442735;font:14px sans-serif}
+#work-layers{position:absolute;display:flex;gap:4px;align-items:center;padding:2px 4px;border-radius:4px;background:#202733e8;color:#e3eaf5;pointer-events:none;font:bold 10px/1 sans-serif}
+#work-layers[hidden],#work-layers [hidden]{display:none}
+.lens{position:relative;width:7px;height:7px;border:1.3px solid currentColor;border-radius:50%;margin:0 2px 2px 0}
+.lens::after{content:"";position:absolute;left:6px;top:6px;width:4px;height:1.4px;background:currentColor;transform:rotate(45deg);transform-origin:left}
+</style>
+<canvas id="avatar3d"></canvas><div id="work-layers" aria-label="Searching" hidden><span class="lens"></span></div><div id="error" hidden></div>
+<script src="vendor/vrm.min.js"></script><script src="rig-profile.js"></script><script src="gait.js"></script><script src="cloth-contact.js"></script><script src="skirt.js"></script><script src="posture.js"></script><script src="brush-slip.js"></script><script src="work-props.js"></script><script src="work-card-meshes.js"></script><script src="movie.js"></script><script src="dance-contact.js"></script><script src="dance.js"></script><script src="avatar3d.js"></script><script src="stage.js"></script></html>

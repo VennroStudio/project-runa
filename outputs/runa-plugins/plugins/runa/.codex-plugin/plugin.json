@@ -1,0 +1,11 @@
+{
+  "name": "runa",
+  "version": "1.6.1",
+  "description": "Runa desktop companion with conversational expressions, voice timing and movement controls",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Runa",
+    "shortDescription": "Руна сопровождает речь и текст мимикой и жестами"
+  }
+}

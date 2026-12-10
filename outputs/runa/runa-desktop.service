@@ -1,0 +1,11 @@
+[Unit]
+Description=Runa desktop companion
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 "%h/App/Runa-Codex/companion.py"
+Restart=on-failure
+RestartSec=2

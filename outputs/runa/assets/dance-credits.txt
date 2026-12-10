@@ -1,0 +1,7 @@
+Runa choreography and retargeting
+The movement data was obtained from mocap.cs.cmu.edu. The database was created
+with funding from NSF EIA-0196217. The main routine edits and blends excerpts
+from CMU 93_08 (Charleston) and 61_04 (salsa). The swing variation uses 93_08.
+Sources: https://mocap.cs.cmu.edu/search.php?subjectnumber=93
+         https://mocap.cs.cmu.edu/search.php?subjectnumber=61
+Database use conditions: https://mocap.cs.cmu.edu/faqs.php

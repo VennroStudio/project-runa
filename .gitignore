@@ -1,0 +1,10 @@
+/*
+!/.gitignore
+!/README.md
+!/outputs/
+/outputs/*
+!/outputs/runa/
+!/outputs/runa-plugins/
+__pycache__/
+*.pyc
+*.vrm
